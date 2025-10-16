@@ -1,4 +1,4 @@
-�?include	<stdio.h>
+﻿#include	<stdio.h>
 #include	<stdlib.h>
 #include	<stdint.h>
 #include	<unistd.h>
@@ -109,7 +109,7 @@ void sendack(int txfd, char txdata)
 int makemessage(char *cmd_str, char *txbuff, char *rcode)
 {
    char     temp1[34], temp2[20];
-   int      i, len, num, idx, ssidx;
+   int      i, j, len, num, idx, ssidx;
    uint16_t crc;
    char     temp3[10], temp4[10], temp5[10], temp6[10];
    uint8_t  svip0, svip1, svip2, svip3;
@@ -234,13 +234,16 @@ int makemessage(char *cmd_str, char *txbuff, char *rcode)
             num++;
             len += 10;
          }
-         if(strcmp(EInfoInt[ssidx].Facility,  "\"\"") != 0 && strcmp(EInfoInt[ssidx].Facility,  "\"null\"") != 0 &&
-            strcmp(EInfoInt[ssidx].PFacility[ssidx], "\"\"") != 0 && strcmp(EInfoInt[ssidx].PFacility[ssidx], "\"null\"") != 0)
+         for(j = 0;  j < eTransNum[ssidx];  j++)
          {
-            strncpy(&msgdata->dat[len  ], &EInfoInt[ssidx].Facility [1], 5);
-            strncpy(&msgdata->dat[len+5], &EInfoInt[ssidx].PFacility[ssidx][1], 5);
-            num++;
-            len += 10;
+            if(strcmp(EInfoInt[ssidx][j].Facility,  "\"\"") != 0 && strcmp(EInfoInt[ssidx][j].Facility,  "\"null\"") != 0 &&
+               strcmp(EInfoInt[ssidx][j].PFacility[ssidx], "\"\"") != 0 && strcmp(EInfoInt[ssidx][j].PFacility[ssidx], "\"null\"") != 0)
+            {
+               strncpy(&msgdata->dat[len  ], &EInfoInt[ssidx][j].Facility [1], 5);
+               strncpy(&msgdata->dat[len+5], &EInfoInt[ssidx][j].PFacility[ssidx][1], 5);
+               num++;
+               len += 10;
+            }
          }
          if(strcmp(FInfoInt[ssidx].Facility,  "\"\"") != 0 && strcmp(FInfoInt[ssidx].Facility,  "\"null\"") != 0 &&
             strcmp(FInfoInt[ssidx].PFacility[ssidx], "\"\"") != 0 && strcmp(FInfoInt[ssidx].PFacility[ssidx], "\"null\"") != 0)
@@ -250,13 +253,16 @@ int makemessage(char *cmd_str, char *txbuff, char *rcode)
             num++;
             len += 10;
          }
-         if(strcmp(PInfoInt[ssidx].Facility,  "\"\"") != 0 && strcmp(PInfoInt[ssidx].Facility,  "\"null\"") != 0 &&
-            strcmp(PInfoInt[ssidx].PFacility[ssidx], "\"\"") != 0 && strcmp(PInfoInt[ssidx].PFacility[ssidx], "\"null\"") != 0)
+         for(j = 0;  j < TransNum[ssidx];  j++)
          {
-            strncpy(&msgdata->dat[len  ], &PInfoInt[ssidx].Facility [1], 5);
-            strncpy(&msgdata->dat[len+5], &PInfoInt[ssidx].PFacility[ssidx][1], 5);
-            num++;
-            len += 10;
+            if(strcmp(PInfoInt[ssidx][j].Facility,  "\"\"") != 0 && strcmp(PInfoInt[ssidx][j].Facility,  "\"null\"") != 0 &&
+               strcmp(PInfoInt[ssidx][j].PFacility[ssidx], "\"\"") != 0 && strcmp(PInfoInt[ssidx][j].PFacility[ssidx], "\"null\"") != 0)
+            {
+               strncpy(&msgdata->dat[len  ], &PInfoInt[ssidx][j].Facility [1], 5);
+               strncpy(&msgdata->dat[len+5], &PInfoInt[ssidx][j].PFacility[ssidx][1], 5);
+               num++;
+               len += 10;
+            }
          }
       }
       else
@@ -304,8 +310,8 @@ int makemessage(char *cmd_str, char *txbuff, char *rcode)
       }
 
       memset(temp1, 0, sizeof(temp1));
-      if(num >= 10)  sprintf(temp1,  "%d", num);
-      else           sprintf(temp1, " %d", num);
+      if(num > 99)   to_base36(num, temp1, 2);
+      else           sprintf(temp1, "%2d", num);
       strncpy(&msgdata->dat[0], temp1, 2);
    }
    else if(strncmp(cmd_str, "TUPG", 4) == 0)
@@ -468,22 +474,25 @@ int makemessage(char *cmd_str, char *txbuff, char *rcode)
             sprintf(temp1, "%6.2f", ((double)AdcInfoInt[i].Ref/10));
             strncpy(&msgdata->dat[len], temp1, 6);               len += 6;
          }
-         if(strcmp(EInfoInt[ssidx].Type, "\"\"") != 0 && strcmp(EInfoInt[ssidx].Type, "\"null\"") != 0)
+         for(j = 0;  j < eTransNum[ssidx];  j++)
          {
-            strncpy(&msgdata->dat[len], &EInfoInt[ssidx].Facility[1], 5);
-            len += 5;
-            strncpy(&msgdata->dat[len], &EInfoInt[ssidx].Type[1], 1);  len++;
-         
-            num++;
-            memset(temp1, 0, sizeof(temp1));
-            sprintf(temp1, "%6.2f", ((double)EInfoInt[ssidx].Min/10));
-            strncpy(&msgdata->dat[len], temp1, 6);                len += 6;
-            memset(temp1, 0, sizeof(temp1));
-            sprintf(temp1, "%6.2f", ((double)EInfoInt[ssidx].Max/10));
-            strncpy(&msgdata->dat[len], temp1, 6);                len += 6;
-            memset(temp1, 0, sizeof(temp1));
-            sprintf(temp1, "%6.2f", ((double)EInfoInt[ssidx].Ref/10));
-            strncpy(&msgdata->dat[len], temp1, 6);               len += 6;
+            if(strcmp(EInfoInt[ssidx][j].Type, "\"\"") != 0 && strcmp(EInfoInt[ssidx][j].Type, "\"null\"") != 0)
+            {
+               strncpy(&msgdata->dat[len], &EInfoInt[ssidx][j].Facility[1], 5);
+               len += 5;
+               strncpy(&msgdata->dat[len], &EInfoInt[ssidx][j].Type[1], 1);  len++;
+            
+               num++;
+               memset(temp1, 0, sizeof(temp1));
+               sprintf(temp1, "%6.2f", ((double)EInfoInt[ssidx][j].Min/10));
+               strncpy(&msgdata->dat[len], temp1, 6);                len += 6;
+               memset(temp1, 0, sizeof(temp1));
+               sprintf(temp1, "%6.2f", ((double)EInfoInt[ssidx][j].Max/10));
+               strncpy(&msgdata->dat[len], temp1, 6);                len += 6;
+               memset(temp1, 0, sizeof(temp1));
+               sprintf(temp1, "%6.2f", ((double)EInfoInt[ssidx][j].Ref/10));
+               strncpy(&msgdata->dat[len], temp1, 6);               len += 6;
+            }
          }
          if(strcmp(FInfoInt[ssidx].Type, "\"\"") != 0 && strcmp(FInfoInt[ssidx].Type, "\"null\"") != 0)
          {
@@ -502,22 +511,25 @@ int makemessage(char *cmd_str, char *txbuff, char *rcode)
             sprintf(temp1, "%6.2f", ((double)FInfoInt[ssidx].Ref/10));
             strncpy(&msgdata->dat[len], temp1, 6);               len += 6;
          }
-         if(strcmp(PInfoInt[ssidx].Type, "\"\"") != 0 && strcmp(PInfoInt[ssidx].Type, "\"null\"") != 0)
+         for(j = 0;  j < TransNum[ssidx];  j++)
          {
-            strncpy(&msgdata->dat[len], &PInfoInt[ssidx].Facility[1], 5);
-            len += 5;
-            strncpy(&msgdata->dat[len], &PInfoInt[ssidx].Type[1], 1);  len++;
-         
-            num++;
-            memset(temp1, 0, sizeof(temp1));
-            sprintf(temp1, "%6.2f", ((double)PInfoInt[ssidx].Min/10));
-            strncpy(&msgdata->dat[len], temp1, 6);                len += 6;
-            memset(temp1, 0, sizeof(temp1));
-            sprintf(temp1, "%6.2f", ((double)PInfoInt[ssidx].Max/10));
-            strncpy(&msgdata->dat[len], temp1, 6);                len += 6;
-            memset(temp1, 0, sizeof(temp1));
-            sprintf(temp1, "%6.2f", ((double)PInfoInt[ssidx].Ref/10));
-            strncpy(&msgdata->dat[len], temp1, 6);               len += 6;
+            if(strcmp(PInfoInt[ssidx][j].Type, "\"\"") != 0 && strcmp(PInfoInt[ssidx][j].Type, "\"null\"") != 0)
+            {
+               strncpy(&msgdata->dat[len], &PInfoInt[ssidx][j].Facility[1], 5);
+               len += 5;
+               strncpy(&msgdata->dat[len], &PInfoInt[ssidx][j].Type[1], 1);  len++;
+            
+               num++;
+               memset(temp1, 0, sizeof(temp1));
+               sprintf(temp1, "%6.2f", ((double)PInfoInt[ssidx][j].Min/10));
+               strncpy(&msgdata->dat[len], temp1, 6);                len += 6;
+               memset(temp1, 0, sizeof(temp1));
+               sprintf(temp1, "%6.2f", ((double)PInfoInt[ssidx][j].Max/10));
+               strncpy(&msgdata->dat[len], temp1, 6);                len += 6;
+               memset(temp1, 0, sizeof(temp1));
+               sprintf(temp1, "%6.2f", ((double)PInfoInt[ssidx][j].Ref/10));
+               strncpy(&msgdata->dat[len], temp1, 6);               len += 6;
+            }
          }
       }
       else
@@ -598,16 +610,19 @@ int makemessage(char *cmd_str, char *txbuff, char *rcode)
          }
       }
 
-      if(num >= 10)     msgdata->dat[idx] = num/10 + '0';
-      else              msgdata->dat[idx] = ' ';
-      msgdata->dat[idx+1] = num%10 + '0';
+      memset(temp1, 0, sizeof(temp1));
+      if(num > 99)   to_base36(num, temp1, 2);
+      else           sprintf(temp1, "%2d", num);
+      strncpy(&msgdata->dat[idx], temp1, 2);
    }
    else
       return;
 
    printf("Length=%d\n", len);
    len = len + 2 + 18;
-   sprintf(temp1, "%4d", len);
+   memset(temp1, 0, sizeof(temp1));
+   if(len > 9999)    to_base36(len, temp1, 4);
+   else              sprintf(temp1, "%4d", len);
    strncpy(msgdata->total_len, temp1, 4);
 
    crc = crc16(txbuff, len - 2);
@@ -796,14 +811,14 @@ int send_check_ACK(int sockfd, char *sendbuff, int sendbyte)
          scnt2 += scnt1;
       }
 
-      // 1,st 30초 ?�?� ACK/NAK�?기다림 ?�?� ====================
+      // 1,st 30초 동안 ACK/NAK를 기다림 시작 ====================
       ticks_send = time(NULL) + TIMEGAP;	// (KST)
       while (1)
-      {	// 30초 ?�?� ACK/NAK�?기다림
+      {	// 30초 동안 ACK/NAK를 기다림
          num = recv(sockfd, readbuff, sizeof(readbuff), MSG_DONTWAIT);
          //printf("CLIENTA:num = %d\n", num);
          if ( num == 1 )
-         {	// ?�버로 부???�?�??
+         {	// 서버로 부터 수신함
             if ( readbuff[0] == 0x06 )
             {
                printf("SERVER:received ACK\n");
@@ -816,7 +831,7 @@ int send_check_ACK(int sockfd, char *sendbuff, int sendbyte)
             }
          }
          else if ( num == 0 )
-         {	// ?�버?� ?�결???�?��?
+         {	// 서버와 연결이 끊어짐
             printf("SERVER:disconnected by server\n");
             result = 4;
             return result;
@@ -865,14 +880,14 @@ int send_check_ACKSC(int sockfd, char *sendbuff, int sendbyte)
          scnt2 += scnt1;
       }
 
-      // 1,st 30초 ?�?� ACK/NAK�?기다림 ?�?� ====================
+      // 1,st 30초 동안 ACK/NAK를 기다림 시작 ====================
       ticks_send = time(NULL) + TIMEGAP;	// (KST)
       while (1)
-      {	// 30초 ?�?� ACK/NAK�?기다림
+      {	// 30초 동안 ACK/NAK를 기다림
          num = recv(sockfd, readbuff, sizeof(readbuff), MSG_DONTWAIT);
          //printf("CLIENTA:num = %d\n", num);
          if ( num == 1 )
-         {	// ?�버로 부???�?�??
+         {	// 서버로 부터 수신함
             if ( readbuff[0] == 0x06 )
             {
                printf("SERVER:received ACK\n");
@@ -885,7 +900,7 @@ int send_check_ACKSC(int sockfd, char *sendbuff, int sendbyte)
             }
          }
          else if ( num == 0 )
-         {	// ?�버?� ?�결???�?��?
+         {	// 서버와 연결이 끊어짐
             printf("SERVER:disconnected by server\n");
             result = 4;
             return result;
@@ -906,12 +921,12 @@ int send_check_ACKSC(int sockfd, char *sendbuff, int sendbyte)
 
 int	sendTDUHs(int	openedfd)
 {
-   struct tm   *lt_sDtTm, *lt_eDtTm;
+   struct tm   lt_sDtTm, lt_eDtTm;
    time_t      ticks_sDtTm, ticks_eDtTm;
 
    int         i, j, k, idx, ret;
    int         num, number_item, send_buf_len, tx_result;
-   char        send_buf[2048];
+   char        send_buf[20480];
    char        read_buf[16];
    char        length[5];
    char        numbers[3];
@@ -937,14 +952,14 @@ int	sendTDUHs(int	openedfd)
       {
          if(PDUType != 2)
          {
-            lt_sDtTm = localtime(&ticks_sDtTm);
-            k = Calc_0_287(lt_sDtTm->tm_hour, lt_sDtTm->tm_min);
-            sprintf(filename, "%s/saveF/%02d/%02d/%03d.txt", DataPath[idx], lt_sDtTm->tm_mon + 1, lt_sDtTm->tm_mday, k);
+            localtime_r(&ticks_sDtTm, &lt_sDtTm);
+            k = Calc_0_287(lt_sDtTm.tm_hour, lt_sDtTm.tm_min);
+            sprintf(filename, "%s/saveF/%02d/%02d/%03d.txt", DataPath[idx], lt_sDtTm.tm_mon + 1, lt_sDtTm.tm_mday, k);
             printf("SERVER:filename = %s\n", filename);
             fp = fopen(filename, "r");
             if ( fp != NULL )
             {
-               lines = fgets(temp, 64, fp);	// 버�?
+               lines = fgets(temp, 64, fp);	// 버림
                lines = fgets(temp, 64, fp);
                if (lines != NULL)
                {
@@ -960,7 +975,7 @@ int	sendTDUHs(int	openedfd)
                         char  temp1[10] = {0}, temp2[10] = {0}, temp3[10] = {0};
                         char  temp4[10] = {0}, temp5[10] = {0}, temp6[10] = {0}, temp7[10] = {0};
 
-                        // ?�?��??�, 방�??�?��??�, 측정값, 측정?��? ?�료?�?�, 가?�?�?�, 방�??�?�정?�?��?
+                        // 시설코드, 방지시설코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
                         sscanf(temp, "%[^,],%[^,],%[^,],%[^,],%[^,],%[^,],%[^,]", temp1, temp2, temp3, temp4, temp5, temp6, temp7); 
                         strncpy(itemS_tduh[i].sisul_code, temp1, 5);
                         strncpy(itemS_tduh[i].measure_val, temp3, 6);
@@ -980,11 +995,17 @@ int	sendTDUHs(int	openedfd)
                      strncpy(cmmdS_tduh.command, "TDUH", 4);
                      strncpy(cmmdS_tduh.com_code, tempCom, 7);
                      strncpy(cmmdS_tduh.smoke_stack, tempSmoke[idx], 3);
-                     sprintf(length, "%4d", (sizeof(cmmdS_tduh) + (number_item * sizeof(itemS_tduh[0])) + 2));
+
+                     send_buf_len = sizeof(cmmdS_tduh) + (number_item * sizeof(itemS_tduh[0])) + 2;
+                     if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+                     else                       sprintf(length, "%4d", send_buf_len);
                      strncpy(cmmdS_tduh.total_len, length, 4);
+
                      strncpy(cmmdS_tduh.fiv_haf, "FIV", 3);
                      strncpy(cmmdS_tduh.measure_time, datetime, 10);
-                     sprintf(numbers, "%2d", number_item);
+
+                     if(number_item > 99)       to_base36(number_item, numbers, 2);
+                     else                       sprintf(numbers, "%2d", number_item);
                      strncpy(cmmdS_tduh.num_item, numbers, 2);
                      
                      memset(send_buf, 0, sizeof(send_buf));
@@ -1018,16 +1039,16 @@ int	sendTDUHs(int	openedfd)
 
          if(PDUType != 1)
          {
-            lt_sDtTm = localtime(&ticks_sDtTm);
-            if ( lt_sDtTm->tm_min == 0 || lt_sDtTm->tm_min == 30 )
+            localtime_r(&ticks_sDtTm, &lt_sDtTm);
+            if ( lt_sDtTm.tm_min == 0 || lt_sDtTm.tm_min == 30 )
             {
-               k = Calc_0_47(lt_sDtTm->tm_hour, lt_sDtTm->tm_min);
-               sprintf(filename, "%s/saveH/%02d/%02d/%03d.txt", DataPath[idx], lt_sDtTm->tm_mon + 1, lt_sDtTm->tm_mday, k);
+               k = Calc_0_47(lt_sDtTm.tm_hour, lt_sDtTm.tm_min);
+               sprintf(filename, "%s/saveH/%02d/%02d/%03d.txt", DataPath[idx], lt_sDtTm.tm_mon + 1, lt_sDtTm.tm_mday, k);
                printf("SERVER:filename = %s\n", filename);
                fp = fopen(filename, "r");
                if ( fp != NULL )
                {
-                  lines = fgets(temp, 64, fp);	// 버�?
+                  lines = fgets(temp, 64, fp);	// 버림
                   lines = fgets(temp, 64, fp);
                   if (lines != NULL)
                   {
@@ -1043,7 +1064,7 @@ int	sendTDUHs(int	openedfd)
                            char  temp1[10] = {0}, temp2[10] = {0}, temp3[10] = {0};
                            char  temp4[10] = {0}, temp5[10] = {0}, temp6[10] = {0}, temp7[10] = {0};
 
-                           // ?�?��??�, 방�??�?��??�, 측정값, 측정?��? ?�료?�?�, 가?�?�?�, 방�??�?�정?�?��?
+                           // 시설코드, 방지시설코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
                            sscanf(temp, "%[^,],%[^,],%[^,],%[^,],%[^,],%[^,],%[^,]", temp1, temp2, temp3, temp4, temp5, temp6, temp7); 
                            strncpy(itemS_tduh[i].sisul_code, temp1, 5);
                            strncpy(itemS_tduh[i].measure_val, temp3, 6);
@@ -1063,13 +1084,19 @@ int	sendTDUHs(int	openedfd)
                         strncpy(cmmdS_tduh.command, "TDUH", 4);
                         strncpy(cmmdS_tduh.com_code, tempCom, 7);
                         strncpy(cmmdS_tduh.smoke_stack, tempSmoke[idx], 3);
-                        sprintf(length, "%4d", (sizeof(cmmdS_tduh) + (number_item * sizeof(itemS_tduh[0])) + 2));
+
+                        send_buf_len = sizeof(cmmdS_tduh) + (number_item * sizeof(itemS_tduh[0])) + 2;
+                        if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+                        else                       sprintf(length, "%4d", send_buf_len);
                         strncpy(cmmdS_tduh.total_len, length, 4);
+                        
                         strncpy(cmmdS_tduh.fiv_haf, "HAF", 3);
                         strncpy(cmmdS_tduh.measure_time, datetime, 10);
-                        sprintf(numbers, "%2d", number_item);
-                        strncpy(cmmdS_tduh.num_item, numbers, 2);
                         
+                        if(number_item > 99)       to_base36(number_item, numbers, 2);
+                        else                       sprintf(numbers, "%2d", number_item);
+                        strncpy(cmmdS_tduh.num_item, numbers, 2);
+
                         memset(send_buf, 0, sizeof(send_buf));
                         strncpy(send_buf, (char *)&cmmdS_tduh, sizeof(cmmdS_tduh));
                         send_buf_len = sizeof(cmmdS_tduh);
@@ -1103,8 +1130,8 @@ int	sendTDUHs(int	openedfd)
          ticks_sDtTm += 300;  // 5분 추가
          if ( ticks_sDtTm > ticks_eDtTm )
          {
-            lt_sDtTm = localtime(&ticks_sDtTm);
-            printf("SERVER:END:%04d-%02d-%02d %02d:%02d:%02d\n", lt_sDtTm->tm_year + 1900, lt_sDtTm->tm_mon + 1, lt_sDtTm->tm_mday, lt_sDtTm->tm_hour, lt_sDtTm->tm_min, lt_sDtTm->tm_sec);
+            localtime_r(&ticks_sDtTm, &lt_sDtTm);
+            printf("SERVER:END:%04d-%02d-%02d %02d:%02d:%02d\n", lt_sDtTm.tm_year + 1900, lt_sDtTm.tm_mon + 1, lt_sDtTm.tm_mday, lt_sDtTm.tm_hour, lt_sDtTm.tm_min, lt_sDtTm.tm_sec);
             break;
          }
       }
@@ -1123,13 +1150,13 @@ void send_tnoh_tofh_tddh(char *rcode)
    char     ip[16] = {0};
    char     port[6] = {0};
 
-   struct tm   *lt_sDtTm, *lt_eDtTm;
-   time_t      ticks_sDtTm, ticks_eDtTm;
+   struct tm   lt_sDtTm, lt_eDtTm;
+   time_t      ticks_sDtTm, ticks_eDtTm, ticks_eDtTm2;
    time_t      ticks_date, ticks_cur;
 
    int         i, j, k, idx, ret;
    int         num, number_item, send_buf_len, tx_result;
-   char        send_buf[2048];
+   char        send_buf[20480];
    char        read_buf[16];
    char        length[5];
    char        numbers[3];
@@ -1139,7 +1166,7 @@ void send_tnoh_tofh_tddh(char *rcode)
    char        count[3] = {0};
    char        ctdah[3] = {0};
    char        ctofh[3] = {0};
-   char        citem[2] = {0};
+   char        citem[3] = {0};
    FILE        *fp = NULL;
    char        filename[64] = {0};
    char        *lines;
@@ -1192,19 +1219,19 @@ void send_tnoh_tofh_tddh(char *rcode)
          ticks_eDtTm = ticks_to;
          while(1)
          {
-            lt_sDtTm = localtime(&ticks_sDtTm);
-            if ( lt_sDtTm->tm_min == 0 || lt_sDtTm->tm_min == 30 )
+            localtime_r(&ticks_sDtTm, &lt_sDtTm);
+            if ( lt_sDtTm.tm_min == 0 || lt_sDtTm.tm_min == 30 )
             {
-               k = Calc_0_47(lt_sDtTm->tm_hour, lt_sDtTm->tm_min);
-               sprintf(filename, "%s/tnohH/%02d/%02d/%03d.txt", DataPath[idx], lt_sDtTm->tm_mon + 1, lt_sDtTm->tm_mday, k);
+               k = Calc_0_47(lt_sDtTm.tm_hour, lt_sDtTm.tm_min);
+               sprintf(filename, "%s/tnohH/%02d/%02d/%03d.txt", DataPath[idx], lt_sDtTm.tm_mon + 1, lt_sDtTm.tm_mday, k);
                printf("SERVER-CLIENT:filename = %s\n", filename);
                fp = fopen(filename, "r");
                if ( fp != NULL )
                {
-                  lines = fgets(temp, 64, fp);  // ?�?��??�
+                  lines = fgets(temp, 64, fp);  // 생성코드
                   if (lines != NULL)
                   {
-                     lines = fgets(temp, 64, fp);  // ?�짜?�간
+                     lines = fgets(temp, 64, fp);  // 날짜시간
                      if (lines != NULL)
                      {
                         strncpy(datetime, temp, 10);
@@ -1218,13 +1245,17 @@ void send_tnoh_tofh_tddh(char *rcode)
                            {
                               char  temp1[10] = {0}, temp2[10] = {0}, temp3[10] = {0}, temp4[10] = {0};
 
-                              // ?�?��??�, 측정?��? 가?�?�?�, 방�??�?�정?�?��?
+                              // 시설코드, 측정항목, 가동상태, 방지시설정상여부
                               sscanf(temp, "%[^,],%[^,],%[^,],%[^,]", temp1, temp2, temp3, temp4); 
-                              strncpy(itemS_tnoh[i].sisul_code, temp1, 5);
-                              itemS_tnoh[i].item_code        = temp2[0];
-                              itemS_tnoh[i].run_status       = temp3[0];
-                              itemS_tnoh[i].pfacility_status = temp4[0];
-                              i++;
+
+                              if((temp3[0] >= '1' && temp3[0] <= '5') || temp4[0] != '1')
+                              {
+                                 strncpy(itemS_tnoh[i].sisul_code, temp1, 5);
+                                 itemS_tnoh[i].item_code        = temp2[0];
+                                 itemS_tnoh[i].run_status       = temp3[0];
+                                 itemS_tnoh[i].pfacility_status = temp4[0];
+                                 i++;
+                              }
                            }
                         }
                         fclose(fp);
@@ -1236,13 +1267,19 @@ void send_tnoh_tofh_tddh(char *rcode)
                            strncpy(cmmdS_tnoh.command, "TNOH", 4);
                            strncpy(cmmdS_tnoh.com_code, tempCom, 7);
                            strncpy(cmmdS_tnoh.smoke_stack, tempSmoke[idx], 3);
-                           sprintf(length, "%4d", (sizeof(cmmdS_tnoh) + (number_item * sizeof(itemS_tnoh[i])) + 2));
+
+                           send_buf_len = sizeof(cmmdS_tnoh) + (number_item * sizeof(itemS_tnoh[i])) + 2;
+                           if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+                           else                       sprintf(length, "%4d", send_buf_len);
                            strncpy(cmmdS_tnoh.total_len, length, 4);
+                           
                            strncpy(cmmdS_tnoh.fiv_haf, "HAF", 3);
                            strncpy(cmmdS_tnoh.measure_time, datetime, 10);
-                           sprintf(numbers, "%2d", number_item);
-                           strncpy(cmmdS_tnoh.num_item, numbers, 2);
                            
+                           if(number_item > 99)       to_base36(number_item, numbers, 2);
+                           else                       sprintf(numbers, "%2d", number_item);
+                           strncpy(cmmdS_tnoh.num_item, numbers, 2);
+
                            memset(send_buf, 0, sizeof(send_buf));
                            strncpy(send_buf, (char *)&cmmdS_tnoh, sizeof(cmmdS_tnoh));
                            send_buf_len = sizeof(cmmdS_tnoh);
@@ -1282,8 +1319,8 @@ void send_tnoh_tofh_tddh(char *rcode)
 				ticks_sDtTm += 300;	// 5분 추가
             if ( ticks_sDtTm > ticks_eDtTm )
             {
-               lt_sDtTm = localtime(&ticks_sDtTm);
-               printf("SERVER-CLIENT:END:TNOH:%04d-%02d-%02d %02d:%02d:%02d\n", lt_sDtTm->tm_year + 1900, lt_sDtTm->tm_mon + 1, lt_sDtTm->tm_mday, lt_sDtTm->tm_hour, lt_sDtTm->tm_min, lt_sDtTm->tm_sec);
+               localtime_r(&ticks_sDtTm, &lt_sDtTm);
+               printf("SERVER-CLIENT:END:TNOH:%04d-%02d-%02d %02d:%02d:%02d\n", lt_sDtTm.tm_year + 1900, lt_sDtTm.tm_mon + 1, lt_sDtTm.tm_mday, lt_sDtTm.tm_hour, lt_sDtTm.tm_min, lt_sDtTm.tm_sec);
                break;
             }
          }
@@ -1291,31 +1328,39 @@ void send_tnoh_tofh_tddh(char *rcode)
 
       {
          time_t      cur_ticks;
-         struct tm   *cur_time;
+         struct tm   cur_time;
 
          cur_ticks = time(NULL) + TIMEGAP;
-         cur_time = localtime(&cur_ticks);
-         i = cur_time->tm_year;
-         j = cur_time->tm_mon;
-         k = cur_time->tm_mday;
+         localtime_r(&cur_ticks, &cur_time);
+         i = cur_time.tm_year;
+         j = cur_time.tm_mon;
+         k = cur_time.tm_mday;
 
          ticks_sDtTm = ticks_fr;
          ticks_eDtTm = ticks_to;
          printf("Start=%ld, End=%ld\n\n", ticks_sDtTm, ticks_eDtTm);
-         lt_sDtTm = localtime(&ticks_sDtTm);
-         lt_eDtTm = localtime(&ticks_eDtTm);
+         localtime_r(&ticks_sDtTm, &lt_sDtTm);
+         localtime_r(&ticks_eDtTm, &lt_eDtTm);
 
-         if(i == lt_eDtTm->tm_year && j == lt_eDtTm->tm_mon && k == lt_eDtTm->tm_mday)
+         if(i == lt_eDtTm.tm_year && j == lt_eDtTm.tm_mon && k == lt_eDtTm.tm_mday)
          {
-            ticks_eDtTm -= ((ticks_eDtTm+32400) % (24*3600));    // 1st tick of day
-            ticks_eDtTm--;                               // last tick of previous day
+            ticks_eDtTm2 = ticks_eDtTm - ((ticks_eDtTm+32400) % (24*3600));   // 1st tick of day
+            ticks_eDtTm2--;                                                   // last tick of previous day
 
-            printf("Start=%ld, End=%ld\n\n", ticks_sDtTm, ticks_eDtTm);
-            if(ticks_eDtTm < ticks_sDtTm)
+            printf("Past -> Today or Later.\n");
+            if(ticks_eDtTm2 < ticks_sDtTm)
             {
                printf("SERVER-CLIENT:Finish PDUH data request\n");
                continue;
             }
+         }
+         else if(ticks_eDtTm < cur_ticks)
+         {
+            ticks_eDtTm2 = ticks_eDtTm - ((ticks_eDtTm+32400) % (24*3600));   // 1st tick of day
+            ticks_eDtTm2--;                                                   // last tick of previous day
+            ticks_eDtTm2 += (24*3600);                                        // last tick of last date
+
+            printf("Past -> Past.\n");
          }
 
          ticks_sDtTm = ticks_fr;
@@ -1327,20 +1372,21 @@ void send_tnoh_tofh_tddh(char *rcode)
       {
          if(PDUType != 2)
          {
-            lt_sDtTm = localtime(&ticks_sDtTm);
+            localtime_r(&ticks_sDtTm, &lt_sDtTm);
             ticks_date = (ticks_sDtTm+32400) - ((ticks_sDtTm+32400) % 86400);
-            sprintf(filename, "%s/tofhF/%02d/%02d/tofhF.txt", DataPath[idx], lt_sDtTm->tm_mon + 1, lt_sDtTm->tm_mday);
+            sprintf(filename, "%s/tofhF/%02d/%02d/tofhF.txt", DataPath[idx], lt_sDtTm.tm_mon + 1, lt_sDtTm.tm_mday);
             printf("SERVER-CLIENT:filename = %s\n", filename);
             fp = fopen(filename, "r");
             if(fp != NULL)
             {
-               lines = fgets(temp, 64, fp);  // ?�?��??�
+               lines = fgets(temp, 64, fp);  // 생성코드
                if (lines != NULL)
                {
-                  lines = fgets(temp, 64, fp);  // ?�?�??                  if (lines != NULL)
+                  lines = fgets(temp, 64, fp);  // 년월일
+                  if (lines != NULL)
                   {
                      strncpy(yyyymmdd, temp, 8);
-                     lines = fgets(temp, 64, fp);  // ?�절갯?�
+                     lines = fgets(temp, 64, fp);  // 단절갯수
                      if (lines != NULL)
                      {
                         strncpy(count, temp, 3);
@@ -1360,7 +1406,7 @@ void send_tnoh_tofh_tddh(char *rcode)
                                  ticks_cur = ticks_date + atoi(temp1) * 3600 + atoi(temp2) * 60;
                                  //printf("JONATHAN:Start=%s, End=%s -> %ld\n", temp1, temp2, ticks_cur);
                                  if(ticks_cur >= (ticks_fr+32400) && ticks_cur < (ticks_eDtTm+32400))
-                                    strncpy(cmmdS_tofh.time[i++], temp, 4);      // ?�분4?��?
+                                    strncpy(cmmdS_tofh.time[i++], temp, 4);      // 시분4자리
                               }
                            }
                         }
@@ -1371,8 +1417,12 @@ void send_tnoh_tofh_tddh(char *rcode)
                            strncpy(cmmdS_tofh.command, "TOFH", 4);
                            strncpy(cmmdS_tofh.com_code, tempCom, 7);
                            strncpy(cmmdS_tofh.smoke_stack, tempSmoke[idx], 3);
-                           sprintf(length, "%4d", (4 + 7 + 3 + 4 + 3 + 8 + 3 + (number_item * 4) + 2));
+
+                           send_buf_len = 4 + 7 + 3 + 4 + 3 + 8 + 3 + (number_item * 4) + 2;
+                           if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+                           else                       sprintf(length, "%4d", send_buf_len);
                            strncpy(cmmdS_tofh.total_len, length, 4);
+
                            strncpy(cmmdS_tofh.fiv_haf, "FIV", 3);
                            strncpy(cmmdS_tofh.date, yyyymmdd, 8);
                            sprintf(temp, "%3d", number_item);
@@ -1411,20 +1461,21 @@ void send_tnoh_tofh_tddh(char *rcode)
 
          if(PDUType != 1)
          {
-            lt_sDtTm = localtime(&ticks_sDtTm);
+            localtime_r(&ticks_sDtTm, &lt_sDtTm);
             ticks_date = (ticks_sDtTm+32400) - ((ticks_sDtTm+32400) % 86400);
-            sprintf(filename, "%s/tofhH/%02d/%02d/tofhH.txt", DataPath[idx], lt_sDtTm->tm_mon + 1, lt_sDtTm->tm_mday);
+            sprintf(filename, "%s/tofhH/%02d/%02d/tofhH.txt", DataPath[idx], lt_sDtTm.tm_mon + 1, lt_sDtTm.tm_mday);
             printf("SERVER-CLIENT:filename = %s\n", filename);
             fp = fopen(filename, "r");
             if(fp != NULL)
             {
-               lines = fgets(temp, 64, fp);  // ?�?��??�
+               lines = fgets(temp, 64, fp);  // 생성코드
                if (lines != NULL)
                {
-                  lines = fgets(temp, 64, fp);  // ?�?�??                  if (lines != NULL)
+                  lines = fgets(temp, 64, fp);  // 년월일
+                  if (lines != NULL)
                   {
                      strncpy(yyyymmdd, temp, 8);
-                     lines = fgets(temp, 64, fp);  // ?�절갯?�
+                     lines = fgets(temp, 64, fp);  // 단절갯수
                      if (lines != NULL)
                      {
                         strncpy(count, temp, 3);
@@ -1444,7 +1495,7 @@ void send_tnoh_tofh_tddh(char *rcode)
                                  ticks_cur = ticks_date + atoi(temp1) * 3600 + atoi(temp2) * 60;
                                  //printf("JONATHAN:Start=%s, End=%s -> %ld\n", temp1, temp2, ticks_cur);
                                  if(ticks_cur >= (ticks_fr+32400) && ticks_cur < (ticks_eDtTm+32400))
-                                    strncpy(cmmdS_tofh.time[i++], temp, 4);      // ?�분4?��?
+                                    strncpy(cmmdS_tofh.time[i++], temp, 4);      // 시분4자리
                               }
                            }
                         }
@@ -1455,7 +1506,10 @@ void send_tnoh_tofh_tddh(char *rcode)
                            strncpy(cmmdS_tofh.command, "TOFH", 4);
                            strncpy(cmmdS_tofh.com_code, tempCom, 7);
                            strncpy(cmmdS_tofh.smoke_stack, tempSmoke[idx], 3);
-                           sprintf(length, "%4d", (4 + 7 + 3 + 4 + 3 + 8 + 3 + (number_item * 4) + 2));
+
+                           send_buf_len = 4 + 7 + 3 + 4 + 3 + 8 + 3 + (number_item * 4) + 2;
+                           if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+                           else                       sprintf(length, "%4d", send_buf_len);
                            strncpy(cmmdS_tofh.total_len, length, 4);
                            strncpy(cmmdS_tofh.fiv_haf, "HAF", 3);
                            strncpy(cmmdS_tofh.date, yyyymmdd, 8);
@@ -1493,13 +1547,54 @@ void send_tnoh_tofh_tddh(char *rcode)
             }
          }
 
-         ticks_sDtTm += (24 * 60 * 60);   // 24?�간 추가
-         if ( ticks_sDtTm > ticks_eDtTm )
+         ticks_sDtTm += (24 * 60 * 60);   // 24시간 추가
+         if ( ticks_sDtTm > ticks_eDtTm2 )
          {
-            lt_sDtTm = localtime(&ticks_sDtTm);
-            printf("SERVER-CLIENT:END:TOFH:%04d-%02d-%02d %02d:%02d:%02d\n", lt_sDtTm->tm_year + 1900, lt_sDtTm->tm_mon + 1, lt_sDtTm->tm_mday, lt_sDtTm->tm_hour, lt_sDtTm->tm_min, lt_sDtTm->tm_sec);
+            localtime_r(&ticks_sDtTm, &lt_sDtTm);
+            printf("SERVER-CLIENT:END:TOFH:%04d-%02d-%02d %02d:%02d:%02d\n", lt_sDtTm.tm_year + 1900, lt_sDtTm.tm_mon + 1, lt_sDtTm.tm_mday, lt_sDtTm.tm_hour, lt_sDtTm.tm_min, lt_sDtTm.tm_sec);
             break;
          }
+      }
+
+      {
+         time_t      cur_ticks;
+         struct tm   cur_time;
+
+         cur_ticks = time(NULL) + TIMEGAP;
+         localtime_r(&cur_ticks, &cur_time);
+         i = cur_time.tm_year;
+         j = cur_time.tm_mon;
+         k = cur_time.tm_mday;
+
+         ticks_sDtTm = ticks_fr;
+         ticks_eDtTm = ticks_to;
+         printf("Start=%ld, End=%ld\n\n", ticks_sDtTm, ticks_eDtTm);
+         localtime_r(&ticks_sDtTm, &lt_sDtTm);
+         localtime_r(&ticks_eDtTm, &lt_eDtTm);
+
+         if(i == lt_eDtTm.tm_year && j == lt_eDtTm.tm_mon && k == lt_eDtTm.tm_mday)
+         {
+            ticks_eDtTm2 = ticks_eDtTm - ((ticks_eDtTm+32400) % (24*3600));   // 1st tick of day
+            ticks_eDtTm2--;                                                   // last tick of previous day
+
+            printf("Past -> Today or Later.\n");
+            if(ticks_eDtTm2 < ticks_sDtTm)
+            {
+               printf("SERVER-CLIENT:Finish PDUH data request\n");
+               continue;
+            }
+         }
+         else if(ticks_eDtTm < cur_ticks)
+         {
+            ticks_eDtTm2 = ticks_eDtTm - ((ticks_eDtTm+32400) % (24*3600));   // 1st tick of day
+            ticks_eDtTm2--;                                                   // last tick of previous day
+            ticks_eDtTm2 += (24*3600);                                        // last tick of last date
+
+            printf("Past -> Past.\n");
+         }
+
+         ticks_sDtTm = ticks_fr;
+         //ticks_eDtTm = ticks_to;
       }
 
       ticks_sDtTm = ticks_fr;
@@ -1507,20 +1602,20 @@ void send_tnoh_tofh_tddh(char *rcode)
       {
          if(PDUType != 2)
          {
-            lt_sDtTm = localtime(&ticks_sDtTm);
-            sprintf(filename, "%s/dailyF/%02d/%02d/dailyF.txt", DataPath[idx], lt_sDtTm->tm_mon + 1, lt_sDtTm->tm_mday);
+            localtime_r(&ticks_sDtTm, &lt_sDtTm);
+            sprintf(filename, "%s/dailyF/%02d/%02d/dailyF.txt", DataPath[idx], lt_sDtTm.tm_mon + 1, lt_sDtTm.tm_mday);
             printf("SERVER-CLIENT:filename = %s\n", filename);
             fp = fopen(filename, "r");
             if ( fp != NULL )
             {
-               lines = fgets(temp, 64, fp);  // ?�?��??�
+               lines = fgets(temp, 64, fp);  // 생성코드
                if (lines != NULL)
                {
-                  lines = fgets(temp, 64, fp);  // 마감?�기준?�자
+                  lines = fgets(temp, 64, fp);  // 마감일기준일자
                   if (lines != NULL)
                   {
                      strncpy(yyyymmdd, temp, 8);
-                     lines = fgets(temp, 64, fp);  // ?�자료건수
+                     lines = fgets(temp, 64, fp);  // 일자료건수
                      if (lines != NULL)
                      {
                         strncpy(count, temp, 3);
@@ -1532,7 +1627,7 @@ void send_tnoh_tofh_tddh(char *rcode)
                            if (lines != NULL)
                            {
                               strncpy(ctofh, temp, 3);
-                              lines = fgets(temp, 64, fp);  // ?�목수
+                              lines = fgets(temp, 64, fp);  // 항목수
                               if (lines != NULL)
                               {
                                  strncpy(citem, temp, 2);
@@ -1546,7 +1641,7 @@ void send_tnoh_tofh_tddh(char *rcode)
                                        char  temp1[10] = {0}, temp2[10] = {0}, temp3[10] = {0};
                                        char  temp4[10] = {0}, temp5[10] = {0}, temp6[10] = {0}, temp7[10] = {0};
 
-                                       // ?�?��??�, 측정?��? ?�?�건수, 비?�?�건수, ?�신불?�건수, ?�?�?�절건수, ?�검중건수
+                                       // 시설코드, 측정항목, 정상건수, 비정상건수, 통신불량건수, 전원단절건수, 점검중건수
                                        sscanf(temp, "%[^,],%[^,],%[^,],%[^,],%[^,],%[^,],%[^,]", temp1, temp2, temp3, temp4, temp5, temp6, temp7); 
                                        strncpy(itemS_tddh[i].Fcode, temp1, 5);
                                        itemS_tddh[i].Icode = temp2[0];
@@ -1564,13 +1659,19 @@ void send_tnoh_tofh_tddh(char *rcode)
                                  strncpy(cmmdS_tddh.command, "TDDH", 4);
                                  strncpy(cmmdS_tddh.com_code, tempCom, 7);
                                  strncpy(cmmdS_tddh.smoke_stack, tempSmoke[idx], 3);
-                                 sprintf(length, "%4d", (4 + 7 + 3 + 4 + 3 + 8 + 3 + 3 + 3 + 2 + (number_item * 21) + 2));
+
+                                 send_buf_len = 4 + 7 + 3 + 4 + 3 + 8 + 3 + 3 + 3 + 2 + (number_item * 21) + 2;
+                                 if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+                                 else                       sprintf(length, "%4d", send_buf_len);
                                  strncpy(cmmdS_tddh.total_len, length, 4);
+
                                  strncpy(cmmdS_tddh.fiv_haf, "FIV", 3);
                                  strncpy(cmmdS_tddh.date, yyyymmdd, 8);
                                  strncpy(cmmdS_tddh.num_daily, count, 3);
                                  strncpy(cmmdS_tddh.num_tdah, ctdah, 3);
                                  strncpy(cmmdS_tddh.num_tofh, ctofh, 3);
+                                 if(number_item > 99)       to_base36(number_item, citem, 2);
+                                 else                       sprintf(citem, "%2d", number_item);
                                  strncpy(cmmdS_tddh.num_item, citem, 2);
                                  
                                  memset(send_buf, 0, sizeof(send_buf));
@@ -1613,20 +1714,20 @@ void send_tnoh_tofh_tddh(char *rcode)
 
          if(PDUType != 1)
          {
-            lt_sDtTm = localtime(&ticks_sDtTm);
-            sprintf(filename, "%s/dailyH/%02d/%02d/dailyH.txt", DataPath[idx], lt_sDtTm->tm_mon + 1, lt_sDtTm->tm_mday);
+            localtime_r(&ticks_sDtTm, &lt_sDtTm);
+            sprintf(filename, "%s/dailyH/%02d/%02d/dailyH.txt", DataPath[idx], lt_sDtTm.tm_mon + 1, lt_sDtTm.tm_mday);
             printf("SERVER-CLIENT:filename = %s\n", filename);
             fp = fopen(filename, "r");
             if ( fp != NULL )
             {
-               lines = fgets(temp, 64, fp);  // ?�?��??�
+               lines = fgets(temp, 64, fp);  // 생성코드
                if (lines != NULL)
                {
-                  lines = fgets(temp, 64, fp);  // 마감?�기준?�자
+                  lines = fgets(temp, 64, fp);  // 마감일기준일자
                   if (lines != NULL)
                   {
                      strncpy(yyyymmdd, temp, 8);
-                     lines = fgets(temp, 64, fp);  // ?�자료건수
+                     lines = fgets(temp, 64, fp);  // 일자료건수
                      if (lines != NULL)
                      {
                         strncpy(count, temp, 3);
@@ -1638,7 +1739,7 @@ void send_tnoh_tofh_tddh(char *rcode)
                            if (lines != NULL)
                            {
                               strncpy(ctofh, temp, 3);
-                              lines = fgets(temp, 64, fp);  // ?�목수
+                              lines = fgets(temp, 64, fp);  // 항목수
                               if (lines != NULL)
                               {
                                  strncpy(citem, temp, 2);
@@ -1652,7 +1753,7 @@ void send_tnoh_tofh_tddh(char *rcode)
                                        char  temp1[10] = {0}, temp2[10] = {0}, temp3[10] = {0};
                                        char  temp4[10] = {0}, temp5[10] = {0}, temp6[10] = {0}, temp7[10] = {0};
 
-                                       // ?�?��??�, 측정?��? ?�?�건수, 비?�?�건수, ?�신불?�건수, ?�?�?�절건수, ?�검중건수
+                                       // 시설코드, 측정항목, 정상건수, 비정상건수, 통신불량건수, 전원단절건수, 점검중건수
                                        sscanf(temp, "%[^,],%[^,],%[^,],%[^,],%[^,],%[^,],%[^,]", temp1, temp2, temp3, temp4, temp5, temp6, temp7); 
                                        strncpy(itemS_tddh[i].Fcode, temp1, 5);
                                        itemS_tddh[i].Icode = temp2[0];
@@ -1670,13 +1771,19 @@ void send_tnoh_tofh_tddh(char *rcode)
                                  strncpy(cmmdS_tddh.command, "TDDH", 4);
                                  strncpy(cmmdS_tddh.com_code, tempCom, 7);
                                  strncpy(cmmdS_tddh.smoke_stack, tempSmoke[idx], 3);
-                                 sprintf(length, "%4d", (4 + 7 + 3 + 4 + 3 + 8 + 3 + 3 + 3 + 2 + (number_item * 21) + 2));
+
+                                 send_buf_len = 4 + 7 + 3 + 4 + 3 + 8 + 3 + 3 + 3 + 2 + (number_item * 21) + 2;
+                                 if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+                                 else                       sprintf(length, "%4d", send_buf_len);
                                  strncpy(cmmdS_tddh.total_len, length, 4);
+
                                  strncpy(cmmdS_tddh.fiv_haf, "HAF", 3);
                                  strncpy(cmmdS_tddh.date, yyyymmdd, 8);
                                  strncpy(cmmdS_tddh.num_daily, count, 3);
                                  strncpy(cmmdS_tddh.num_tdah, ctdah, 3);
                                  strncpy(cmmdS_tddh.num_tofh, ctofh, 3);
+                                 if(number_item > 99)       to_base36(number_item, citem, 2);
+                                 else                       sprintf(citem, "%2d", number_item);
                                  strncpy(cmmdS_tddh.num_item, citem, 2);
                                  
                                  memset(send_buf, 0, sizeof(send_buf));
@@ -1717,11 +1824,11 @@ void send_tnoh_tofh_tddh(char *rcode)
             }
          }
 
-         ticks_sDtTm += (24 * 60 * 60);   // 24?�간 추가
-         if ( ticks_sDtTm > ticks_eDtTm )
+         ticks_sDtTm += (24 * 60 * 60);   // 24시간 추가
+         if ( ticks_sDtTm > ticks_eDtTm2 )
          {
-            lt_sDtTm = localtime(&ticks_sDtTm);
-            printf("SERVER-CLIENT:END:TDDH:%04d-%02d-%02d %02d:%02d:%02d\n", lt_sDtTm->tm_year + 1900, lt_sDtTm->tm_mon + 1, lt_sDtTm->tm_mday, lt_sDtTm->tm_hour, lt_sDtTm->tm_min, lt_sDtTm->tm_sec);
+            localtime_r(&ticks_sDtTm, &lt_sDtTm);
+            printf("SERVER-CLIENT:END:TDDH:%04d-%02d-%02d %02d:%02d:%02d\n", lt_sDtTm.tm_year + 1900, lt_sDtTm.tm_mon + 1, lt_sDtTm.tm_mday, lt_sDtTm.tm_hour, lt_sDtTm.tm_min, lt_sDtTm.tm_sec);
             break;
          }
       }
@@ -1868,15 +1975,15 @@ uint8_t	AsctoLsb(char data)
 
 void daily_processSN(time_t ticks_daily)
 {
-   struct tm  *lt_daily;
+   struct tm  lt_daily;
    struct tm  cur_time;
    uint16_t   dstate = 0;
 
-   uint16_t   daily_total;         // ?�자료건수(TDAH건수 + TOFH건수)
+   uint16_t   daily_total;         // 일자료건수(TDAH건수 + TOFH건수)
    uint16_t   daily_tdah;          // TDAH건수
    uint16_t   daily_tofh;          // TOFH건수
-   uint16_t   daily_count;         // ?�목수
-   uint16_t   count[MAX_CH][5];	   // ?��?채?�)별 ?�료?�?�?��?
+   uint16_t   daily_count;         // 항목수
+   uint16_t   count[MAX_CH][5];	   // 항목(채널)별 자료상태통계
 
    uint16_t   daily5ptr = 0;
    uint16_t   daily30ptr = 0;
@@ -1893,17 +2000,11 @@ void daily_processSN(time_t ticks_daily)
    char              *lines;
    char              *token;
 
-   lt_daily = localtime(&ticks_daily);
-   printf("SERVER:(RCVD):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_daily->tm_year + 1900 - 2000, lt_daily->tm_mon + 1, lt_daily->tm_mday, lt_daily->tm_hour, lt_daily->tm_min, lt_daily->tm_sec);
+   localtime_r(&ticks_daily, &lt_daily);
+   printf("DAILY:(RCVD):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_daily.tm_year + 1900 - 2000, lt_daily.tm_mon + 1, lt_daily.tm_mday, lt_daily.tm_hour, lt_daily.tm_min, lt_daily.tm_sec);
    ticks_daily -= (24 * 60 * 60);
-   lt_daily = localtime(&ticks_daily);
-   cur_time.tm_year = lt_daily->tm_year;
-   cur_time.tm_mon  = lt_daily->tm_mon;
-   cur_time.tm_mday = lt_daily->tm_mday;
-   cur_time.tm_hour = lt_daily->tm_hour;
-   cur_time.tm_min  = lt_daily->tm_min;
-   cur_time.tm_sec  = lt_daily->tm_sec;
-   printf("SERVER:(BACK):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_daily->tm_year + 1900 - 2000, lt_daily->tm_mon + 1, lt_daily->tm_mday, lt_daily->tm_hour, lt_daily->tm_min, lt_daily->tm_sec);
+   localtime_r(&ticks_daily, &cur_time);
+   printf("DAILY:(BACK):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", cur_time.tm_year + 1900 - 2000, cur_time.tm_mon + 1, cur_time.tm_mday, cur_time.tm_hour, cur_time.tm_min, cur_time.tm_sec);
 
    for(idx = 0;  idx < MAX_SS;  idx++)
    {
@@ -1928,7 +2029,7 @@ void daily_processSN(time_t ticks_daily)
          fp = fopen(filename, "r");
          if ( fp != NULL )
          {
-            lines = fgets(temp, 64, fp);  // ?�?��??�
+            lines = fgets(temp, 64, fp);  // 생성코드
             if (lines != NULL)
             {
                if ( temp[0] >= '0' && temp[0] <= '5' )      { daily_tdah++; daily_total++; }
@@ -1947,16 +2048,16 @@ void daily_processSN(time_t ticks_daily)
                         char  temp1[10] = {0}, temp2[10] = {0}, temp3[10] = {0};
                         char  temp4[10] = {0}, temp5[10] = {0}, temp6[10] = {0}, temp7[10] = {0};
 
-                        // ?�?��??�, 방�??�?��??�, 측정값, 측정?��? ?�료?�?�, 가?�?�?�, 방�??�?�정?�?��?
+                        // 시설코드, 방지시설코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
                         sscanf(temp, "%[^,],%[^,],%[^,],%[^,],%[^,],%[^,],%[^,]", temp1, temp2, temp3, temp4, temp5, temp6, temp7); 
-                        strncpy(daily5min[ch].Fcode, temp1, 5);   // ?�?��??�
-                        daily5min[ch].Icode = temp4[0];           // 측정?��?
+                        strncpy(daily5min[ch].Fcode, temp1, 5);   // 시설코드
+                        daily5min[ch].Icode = temp4[0];           // 측정항목
 
-                        if ( temp5[0] == '0' )        count[ch][0] += 1;   // ?�?�
-                        else if ( temp5[0] == '1' )   count[ch][1] += 1;   // 비?�?�범?�
-                        else if ( temp5[0] == '2' )   count[ch][2] += 1;   // ?�신불?�
-                        else if ( temp5[0] == '4' )   count[ch][3] += 1;   // ?�?�?�절
-                        else if ( temp5[0] == '8' )   count[ch][4] += 1;   // ?�검중
+                        if ( temp5[0] == '0' )        count[ch][0] += 1;   // 정상
+                        else if ( temp5[0] == '1' )   count[ch][1] += 1;   // 비정상범위
+                        else if ( temp5[0] == '2' )   count[ch][2] += 1;   // 통신불량
+                        else if ( temp5[0] == '4' )   count[ch][3] += 1;   // 전원단절
+                        else if ( temp5[0] == '8' )   count[ch][4] += 1;   // 점검중
                         ch++;
                      }
          			}
@@ -1990,17 +2091,17 @@ void daily_processSN(time_t ticks_daily)
       fp = fopen(filename, "w");
       if ( fp != NULL )
       {
-         fputs("0\n", fp);    // ?�?��??�
+         fputs("0\n", fp);    // 생성코드
          sprintf(temp, "%04d%02d%02d\n", cur_time.tm_year + 1900, cur_time.tm_mon + 1, cur_time.tm_mday);
-         fputs(temp, fp);     // YYYYMMDD(마감기�???
+         fputs(temp, fp);     // YYYYMMDD(마감기준일)
          sprintf(temp, "%3d\n", daily_total);
-         fputs(temp, fp);     // ?�자료건수
+         fputs(temp, fp);     // 일자료건수
          sprintf(temp, "%3d\n", daily_tdah);
          fputs(temp, fp);     // TDAH건수
          sprintf(temp, "%3d\n", daily_tofh);
          fputs(temp, fp);     // TOFH건수
          sprintf(temp, "%2d\n", daily_count);
-         fputs(temp, fp);     // ?�목수
+         fputs(temp, fp);     // 항목수
 
          for ( ch = 0; ch < k; ch++ )
          {
@@ -2026,7 +2127,7 @@ void daily_processSN(time_t ticks_daily)
                sprintf(buff, "%3d\n", count[ch][4]);
                strncpy(&temp[ 24], buff, 4);
                printf("SERVER:ch = %d, temp = %s", ch, temp);
-               fputs(temp, fp); // ?�?��??�, 측정?��? ?�?�건수, 비?�?�범?�건수, ?�신불?�건수, ?�?�?�절건수, ?�검중건수
+               fputs(temp, fp); // 시설코드, 측정항목, 정상건수, 비정상범위건수, 통신불량건수, 전원단절건수, 점검중건수
             }
          }
          fclose(fp);
@@ -2050,7 +2151,7 @@ void daily_processSN(time_t ticks_daily)
          fp = fopen(filename, "r");
          if ( fp != NULL )
          {
-            lines = fgets(temp, 64, fp);	// ?�?��??�
+            lines = fgets(temp, 64, fp);	// 생성코드
             if (lines != NULL)
             {
                if ( temp[0] >= '0' && temp[0] <= '5' )      { daily_tdah++; daily_total++; }
@@ -2069,17 +2170,17 @@ void daily_processSN(time_t ticks_daily)
                         char  temp1[10] = {0}, temp2[10] = {0}, temp3[10] = {0};
                         char  temp4[10] = {0}, temp5[10] = {0}, temp6[10] = {0}, temp7[10] = {0};
 
-                        // ?�?��??�, 방�??�?��??�, 측정값, 측정?��? ?�료?�?�, 가?�?�?�, 방�??�?�정?�?��?
+                        // 시설코드, 방지시설코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
                         sscanf(temp, "%[^,],%[^,],%[^,],%[^,],%[^,],%[^,],%[^,]", temp1, temp2, temp3, temp4, temp5, temp6, temp7); 
-                        strncpy(daily30min[ch].Fcode, temp1, 5);           // ?�?��??�
-                        daily30min[ch].Icode = temp4[0];                   // 측정?��?
+                        strncpy(daily30min[ch].Fcode, temp1, 5);           // 시설코드
+                        daily30min[ch].Icode = temp4[0];                   // 측정항목
                         //printf("DATA:%s\n", temp);
 
-                        if ( temp5[0] == '0' )        count[ch][0] += 1;   // ?�?�
-                        else if ( temp5[0] == '1' )   count[ch][1] += 1;   // 비?�?�범?�
-                        else if ( temp5[0] == '2' )   count[ch][2] += 1;   // ?�신불?�
-                        else if ( temp5[0] == '4' )   count[ch][3] += 1;   // ?�?�?�절
-                        else if ( temp5[0] == '8' )   count[ch][4] += 1;   // ?�검중
+                        if ( temp5[0] == '0' )        count[ch][0] += 1;   // 정상
+                        else if ( temp5[0] == '1' )   count[ch][1] += 1;   // 비정상범위
+                        else if ( temp5[0] == '2' )   count[ch][2] += 1;   // 통신불량
+                        else if ( temp5[0] == '4' )   count[ch][3] += 1;   // 전원단절
+                        else if ( temp5[0] == '8' )   count[ch][4] += 1;   // 점검중
                         ch++;
                      }
       				}
@@ -2114,18 +2215,18 @@ void daily_processSN(time_t ticks_daily)
       fp = fopen(filename, "w");
       if ( fp != NULL )
       {
-         fputs("0\n", fp);	// ?�?��??�
+         fputs("0\n", fp);	// 생성코드
          sprintf(temp, "%04d%02d%02d\n", cur_time.tm_year + 1900, cur_time.tm_mon + 1, cur_time.tm_mday);
-         fputs(temp, fp);	// YYYYMMDD(마감기�???
+         fputs(temp, fp);	// YYYYMMDD(마감기준일)
          sprintf(temp, "%3d\n", daily_total);
-         fputs(temp, fp);	// ?�자료건수
+         fputs(temp, fp);	// 일자료건수
          sprintf(temp, "%3d\n", daily_tdah);
          fputs(temp, fp);	// TDAH건수
          sprintf(temp, "%3d\n", daily_tofh);
          fputs(temp, fp);	// TOFH건수
          sprintf(temp, "%2d\n", daily_count);
-         fputs(temp, fp);	// ?�목수
-         for ( 0; ch < k; ch++ )
+         fputs(temp, fp);	// 항목수
+         for ( ch = 0; ch < k; ch++ )
          {
             if ( daily30min[ch].Fcode[0] == 'E' || daily30min[ch].Fcode[0] == 'F' || daily30min[ch].Fcode[0] == 'P' )
             {
@@ -2149,7 +2250,7 @@ void daily_processSN(time_t ticks_daily)
                sprintf(buff, "%3d\n", count[ch][4]);
                strncpy(&temp[ 24], buff, 4);
                printf("DAILY:ch = %d, temp = %s", ch, temp);
-               fputs(temp, fp); // ?�?��??�, 측정?��? ?�?�건수, 비?�?�범?�건수, ?�신불?�건수, ?�?�?�절건수, ?�검중건수
+               fputs(temp, fp); // 시설코드, 측정항목, 정상건수, 비정상범위건수, 통신불량건수, 전원단절건수, 점검중건수
             }
          }
          fclose(fp);
@@ -2159,15 +2260,15 @@ void daily_processSN(time_t ticks_daily)
 
 void daily_processS(time_t ticks_daily)
 {
-   struct tm  *lt_daily;
+   struct tm  lt_daily;
    struct tm  cur_time;
    uint16_t   dstate = 0;
 
-   uint16_t   daily_total;         // ?�자료건수(TDAH건수 + TOFH건수)
+   uint16_t   daily_total;         // 일자료건수(TDAH건수 + TOFH건수)
    uint16_t   daily_tdah;          // TDAH건수
    uint16_t   daily_tofh;          // TOFH건수
-   uint16_t   daily_count;         // ?�목수
-   uint16_t   count[MAX_CH][5];	   // ?��?채?�)별 ?�료?�?�?��?
+   uint16_t   daily_count;         // 항목수
+   uint16_t   count[MAX_CH][5];	   // 항목(채널)별 자료상태통계
 
    uint16_t   daily5ptr = 0;
    uint16_t   daily30ptr = 0;
@@ -2190,17 +2291,11 @@ void daily_processS(time_t ticks_daily)
       return;
    }
 
-   lt_daily = localtime(&ticks_daily);
-   printf("SERVER:(RCVD):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_daily->tm_year + 1900 - 2000, lt_daily->tm_mon + 1, lt_daily->tm_mday, lt_daily->tm_hour, lt_daily->tm_min, lt_daily->tm_sec);
+   localtime_r(&ticks_daily, &lt_daily);
+   printf("DAILY:(RCVD):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_daily.tm_year + 1900 - 2000, lt_daily.tm_mon + 1, lt_daily.tm_mday, lt_daily.tm_hour, lt_daily.tm_min, lt_daily.tm_sec);
    ticks_daily -= (24 * 60 * 60);
-   lt_daily = localtime(&ticks_daily);
-   cur_time.tm_year = lt_daily->tm_year;
-   cur_time.tm_mon  = lt_daily->tm_mon;
-   cur_time.tm_mday = lt_daily->tm_mday;
-   cur_time.tm_hour = lt_daily->tm_hour;
-   cur_time.tm_min  = lt_daily->tm_min;
-   cur_time.tm_sec  = lt_daily->tm_sec;
-   printf("SERVER:(BACK):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_daily->tm_year + 1900 - 2000, lt_daily->tm_mon + 1, lt_daily->tm_mday, lt_daily->tm_hour, lt_daily->tm_min, lt_daily->tm_sec);
+   localtime_r(&ticks_daily, &cur_time);
+   printf("DAILY:(BACK):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", cur_time.tm_year + 1900 - 2000, cur_time.tm_mon + 1, cur_time.tm_mday, cur_time.tm_hour, cur_time.tm_min, cur_time.tm_sec);
 
    for(idx = 0;  idx < MAX_SS;  idx++)
    {
@@ -2225,7 +2320,7 @@ void daily_processS(time_t ticks_daily)
          fp = fopen(filename, "r");
          if ( fp != NULL )
          {
-            lines = fgets(temp, 64, fp);  // ?�?��??�
+            lines = fgets(temp, 64, fp);  // 생성코드
             if (lines != NULL)
             {
                if ( temp[0] >= '0' && temp[0] <= '5' )      { daily_tdah++; daily_total++; }
@@ -2244,16 +2339,16 @@ void daily_processS(time_t ticks_daily)
                         char  temp1[10] = {0}, temp2[10] = {0}, temp3[10] = {0};
                         char  temp4[10] = {0}, temp5[10] = {0}, temp6[10] = {0}, temp7[10] = {0};
 
-                        // ?�?��??�, 방�??�?��??�, 측정값, 측정?��? ?�료?�?�, 가?�?�?�, 방�??�?�정?�?��?
+                        // 시설코드, 방지시설코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
                         sscanf(temp, "%[^,],%[^,],%[^,],%[^,],%[^,],%[^,],%[^,]", temp1, temp2, temp3, temp4, temp5, temp6, temp7); 
-                        strncpy(daily5min[ch].Fcode, temp1, 5);   // ?�?��??�
-                        daily5min[ch].Icode = temp4[0];           // 측정?��?
+                        strncpy(daily5min[ch].Fcode, temp1, 5);   // 시설코드
+                        daily5min[ch].Icode = temp4[0];           // 측정항목
 
-                        if ( temp5[0] == '0' )        count[ch][0] += 1;   // ?�?�
-                        else if ( temp5[0] == '1' )   count[ch][1] += 1;   // 비?�?�범?�
-                        else if ( temp5[0] == '2' )   count[ch][2] += 1;   // ?�신불?�
-                        else if ( temp5[0] == '4' )   count[ch][3] += 1;   // ?�?�?�절
-                        else if ( temp5[0] == '8' )   count[ch][4] += 1;   // ?�검중
+                        if ( temp5[0] == '0' )        count[ch][0] += 1;   // 정상
+                        else if ( temp5[0] == '1' )   count[ch][1] += 1;   // 비정상범위
+                        else if ( temp5[0] == '2' )   count[ch][2] += 1;   // 통신불량
+                        else if ( temp5[0] == '4' )   count[ch][3] += 1;   // 전원단절
+                        else if ( temp5[0] == '8' )   count[ch][4] += 1;   // 점검중
                         ch++;
                      }
          			}
@@ -2299,17 +2394,17 @@ void daily_processS(time_t ticks_daily)
       fp = fopen(filename, "w");
       if ( fp != NULL )
       {
-         fputs("0\n", fp);    // ?�?��??�
+         fputs("0\n", fp);    // 생성코드
          sprintf(temp, "%04d%02d%02d\n", cur_time.tm_year + 1900, cur_time.tm_mon + 1, cur_time.tm_mday);
-         fputs(temp, fp);     // YYYYMMDD(마감기�???
+         fputs(temp, fp);     // YYYYMMDD(마감기준일)
          sprintf(temp, "%3d\n", daily_total);
-         fputs(temp, fp);     // ?�자료건수
+         fputs(temp, fp);     // 일자료건수
          sprintf(temp, "%3d\n", daily_tdah);
          fputs(temp, fp);     // TDAH건수
          sprintf(temp, "%3d\n", daily_tofh);
          fputs(temp, fp);     // TOFH건수
          sprintf(temp, "%2d\n", daily_count);
-         fputs(temp, fp);     // ?�목수
+         fputs(temp, fp);     // 항목수
 
          for ( ch = FirstCH[idx]; ch < LastCH[idx]; ch++ )
          {
@@ -2335,7 +2430,7 @@ void daily_processS(time_t ticks_daily)
                sprintf(buff, "%3d\n", count[ch][4]);
                strncpy(&temp[ 24], buff, 4);
                printf("DAILY:ch = %d, temp = %s", ch, temp);
-               fputs(temp, fp); // ?�?��??�, 측정?��? ?�?�건수, 비?�?�범?�건수, ?�신불?�건수, ?�?�?�절건수, ?�검중건수
+               fputs(temp, fp); // 시설코드, 측정항목, 정상건수, 비정상범위건수, 통신불량건수, 전원단절건수, 점검중건수
             }
          }
          fclose(fp);
@@ -2360,7 +2455,7 @@ void daily_processS(time_t ticks_daily)
          fp = fopen(filename, "r");
          if ( fp != NULL )
          {
-            lines = fgets(temp, 64, fp);	// ?�?��??�
+            lines = fgets(temp, 64, fp);	// 생성코드
             if (lines != NULL)
             {
                if ( temp[0] >= '0' && temp[0] <= '5' )      { daily_tdah++; daily_total++; }
@@ -2379,17 +2474,17 @@ void daily_processS(time_t ticks_daily)
                         char  temp1[10] = {0}, temp2[10] = {0}, temp3[10] = {0};
                         char  temp4[10] = {0}, temp5[10] = {0}, temp6[10] = {0}, temp7[10] = {0};
 
-                        // ?�?��??�, 방�??�?��??�, 측정값, 측정?��? ?�료?�?�, 가?�?�?�, 방�??�?�정?�?��?
+                        // 시설코드, 방지시설코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
                         sscanf(temp, "%[^,],%[^,],%[^,],%[^,],%[^,],%[^,],%[^,]", temp1, temp2, temp3, temp4, temp5, temp6, temp7); 
-                        strncpy(daily30min[ch].Fcode, temp1, 5);           // ?�?��??�
-                        daily30min[ch].Icode = temp4[0];                   // 측정?��?
+                        strncpy(daily30min[ch].Fcode, temp1, 5);           // 시설코드
+                        daily30min[ch].Icode = temp4[0];                   // 측정항목
                         //printf("DATA:%s\n", temp);
 
-                        if ( temp5[0] == '0' )        count[ch][0] += 1;   // ?�?�
-                        else if ( temp5[0] == '1' )   count[ch][1] += 1;   // 비?�?�범?�
-                        else if ( temp5[0] == '2' )   count[ch][2] += 1;   // ?�신불?�
-                        else if ( temp5[0] == '4' )   count[ch][3] += 1;   // ?�?�?�절
-                        else if ( temp5[0] == '8' )   count[ch][4] += 1;   // ?�검중
+                        if ( temp5[0] == '0' )        count[ch][0] += 1;   // 정상
+                        else if ( temp5[0] == '1' )   count[ch][1] += 1;   // 비정상범위
+                        else if ( temp5[0] == '2' )   count[ch][2] += 1;   // 통신불량
+                        else if ( temp5[0] == '4' )   count[ch][3] += 1;   // 전원단절
+                        else if ( temp5[0] == '8' )   count[ch][4] += 1;   // 점검중
                         ch++;
                      }
       				}
@@ -2436,17 +2531,17 @@ void daily_processS(time_t ticks_daily)
       fp = fopen(filename, "w");
       if ( fp != NULL )
       {
-         fputs("0\n", fp);	// ?�?��??�
+         fputs("0\n", fp);	// 생성코드
          sprintf(temp, "%04d%02d%02d\n", cur_time.tm_year + 1900, cur_time.tm_mon + 1, cur_time.tm_mday);
-         fputs(temp, fp);	// YYYYMMDD(마감기�???
+         fputs(temp, fp);	// YYYYMMDD(마감기준일)
          sprintf(temp, "%3d\n", daily_total);
-         fputs(temp, fp);	// ?�자료건수
+         fputs(temp, fp);	// 일자료건수
          sprintf(temp, "%3d\n", daily_tdah);
          fputs(temp, fp);	// TDAH건수
          sprintf(temp, "%3d\n", daily_tofh);
          fputs(temp, fp);	// TOFH건수
          sprintf(temp, "%2d\n", daily_count);
-         fputs(temp, fp);	// ?�목수
+         fputs(temp, fp);	// 항목수
          for ( ch = FirstCH[idx]; ch < LastCH[idx]; ch++ )
          {
             if ( daily30min[ch].Fcode[0] == 'E' || daily30min[ch].Fcode[0] == 'F' || daily30min[ch].Fcode[0] == 'P' )
@@ -2471,7 +2566,7 @@ void daily_processS(time_t ticks_daily)
                sprintf(buff, "%3d\n", count[ch][4]);
                strncpy(&temp[ 24], buff, 4);
                printf("DAILY:ch = %d, temp = %s", ch, temp);
-               fputs(temp, fp); // ?�?��??�, 측정?��? ?�?�건수, 비?�?�범?�건수, ?�신불?�건수, ?�?�?�절건수, ?�검중건수
+               fputs(temp, fp); // 시설코드, 측정항목, 정상건수, 비정상범위건수, 통신불량건수, 전원단절건수, 점검중건수
             }
          }
          fclose(fp);
@@ -2495,8 +2590,8 @@ void *tcp_server_client(void *argument)
 
    char  ip[16] = {0};
    char  port[6] = {0};
-   char  txbuf[2048] = {0};
-   char  rxbuf[2048] = {0};
+   char  txbuf[20480] = {0};
+   char  rxbuf[20480] = {0};
 
    FILE *fp = NULL;
    char temp[256];
@@ -2551,7 +2646,7 @@ void *tcp_server_client(void *argument)
                break;
 
             case SFTP_EVENT:
-               // ftp ?�행 
+               // ftp 실행 
                memset(tmp_url, 0 , sizeof(tmp_url));
                memset(tmp_port, 0 , sizeof(tmp_port));
                memset(tmp_path, 0 , sizeof(tmp_path));
@@ -2588,7 +2683,7 @@ void *tcp_server_client(void *argument)
                      else
                         sprintf(temp, "open -p %s sftp://%s\nuser %s %s\nget %s -o /gateway\nbye\n", tmp_port, tmp_url, tmp_user, tmp_pass, &tmp_path[0]);
                   }
-                  fputs(temp, fp); // ?�?��??�, 방�?코?�, 측정값, 측정?��? ?�료?�?�, 가?�?�?�, 방�??�?�정?�?��?
+                  fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
                   fclose(fp);
                }
 
@@ -2631,7 +2726,7 @@ void *tcp_server_client(void *argument)
                system("cp /hash.txt /root/hash.txt");
                fp = fopen("/root/result.txt", "r");
                if ( fp != NULL )
-               {	// ?�공 == > PUPG?� 명?�?� ?�신?�버IP로 TUPG 메?�지 ?�??
+               {	// 성공 == > PUPG에 명시된 통신서버IP로 TUPG 메시지 전송
                   lines = fgets(temp, 256, fp);
                   if (lines != NULL)
                   {
@@ -2686,7 +2781,7 @@ void *tcp_server_client(void *argument)
 
                               if ( temp != NULL )
                               {
-                                 // ?�버ip�?변경�?
+                                 // 서버ip를 변경함
                                  sprintf(ServerIP, "\"%s\"", tmp_svrip);
                                  printf("New Server IP=%s\n", tmp_svrip);
                                  fp = fopen("/setup/serverip.txt", "w");
@@ -2720,7 +2815,7 @@ void *tcp_server_client(void *argument)
                                  continue;
                               }
                               else
-                              {	// ?��?==> 기존 ?�신?�버IP로 TUPG 메?�지 ?�??
+                              {	// 실패 ==> 기존 통신서버IP로 TUPG 메시지 전송
                                  printf("SERVER-CLIENT:Making TUPG Message\n");
                                  memset(txbuf, 0, sizeof(txbuf));
                                  TUPGOKFlag = 0;
@@ -2729,7 +2824,7 @@ void *tcp_server_client(void *argument)
                               }
                            }
                            else
-                           {	// ?��?==> 기존 ?�신?�버IP로 TUPG 메?�지 ?�??
+                           {	// 실패 ==> 기존 통신서버IP로 TUPG 메시지 전송
                               fclose(fp);
                               printf("SERVER-CLIENT:Making TUPG Message\n");
                               memset(txbuf, 0, sizeof(txbuf));
@@ -2739,7 +2834,7 @@ void *tcp_server_client(void *argument)
                            }
                         }
                         else
-                        {	// ?��?==> 기존 ?�신?�버IP로 TUPG 메?�지 ?�??
+                        {	// 실패 ==> 기존 통신서버IP로 TUPG 메시지 전송
                            printf("SERVER-CLIENT:Making TUPG Message\n");
                            memset(txbuf, 0, sizeof(txbuf));
                            TUPGOKFlag = 0;
@@ -2748,7 +2843,7 @@ void *tcp_server_client(void *argument)
                         }
                      }
                      else//if ( strncmp(temp, "FAIL", 4) == 0 )
-                     {	// ?��?==> 기존 ?�신?�버IP로 TUPG 메?�지 ?�??
+                     {	// 실패 ==> 기존 통신서버IP로 TUPG 메시지 전송
                         fclose(fp);
                         printf("SERVER-CLIENT:Making TUPG Message\n");
                         memset(txbuf, 0, sizeof(txbuf));
@@ -2758,7 +2853,7 @@ void *tcp_server_client(void *argument)
                      }
                   }
                   else
-                  {	// ?��?==> 기존 ?�신?�버IP로 TUPG 메?�지 ?�??
+                  {	// 실패 ==> 기존 통신서버IP로 TUPG 메시지 전송
                      fclose(fp);
                      printf("SERVER-CLIENT:Making TUPG Message\n");
                      memset(txbuf, 0, sizeof(txbuf));
@@ -2768,7 +2863,7 @@ void *tcp_server_client(void *argument)
                   }
                }
                else
-               {	// ?��?==> 기존 ?�신?�버IP로 TUPG 메?�지 ?�??
+               {	// 실패 ==> 기존 통신서버IP로 TUPG 메시지 전송
                   printf("SERVER-CLIENT:Making TUPG Message\n");
                   memset(txbuf, 0, sizeof(txbuf));
                   TUPGOKFlag = 0;
@@ -2904,7 +2999,7 @@ void *tcp_server_client(void *argument)
                break;
             }
          }
-         // ?��?분쯤에 TUPG Message�??�?�후 ACK�??�?�?�?�?�면 Hash코?�가 맞?��? 간주하고 gateway ?�로그램을 변경하?��???
+         // 이부분쯤에 TUPG Message를 전송후 ACK를 수신하였다면 Hash코드가 맞다고 간주하고 gateway 프로그램을 변경하여야 함
          /*
 				 sprintf(temp, "/root/gw_copy.sh %d", pid);
 				 printf("SERVER-CLIENT:temp = %s\n", temp);
@@ -2921,15 +3016,15 @@ void *tcp_server(void *argument)
    struct sockaddr_in	tcpsocket_addr;
    struct sockaddr_in	client_addr;
 
-   struct   tm *lt_server;
+   struct   tm lt_server;
    time_t   ticks_server;
    
-   struct   tm *lt_make;
+   struct   tm lt_make;
    struct   tm curtime;
    time_t   ticks_make;
    time_t   ticks_30make, ticks_3make;
    
-   struct   tm *lt_rcvd;
+   struct   tm lt_rcvd;
    struct   tm time_rcvd;
    time_t   ticks_rcvd;
    
@@ -2954,8 +3049,8 @@ void *tcp_server(void *argument)
    FILE  *fp = NULL;
    char  ip[16] = {0};
    char  port[6] = {0};
-   char  txbuf[2048] = {0};
-   char  rxbuf[2048] = {0};
+   char  txbuf[20480] = {0};
+   char  rxbuf[20480] = {0};
 
    server_cmd_t      cmd;
 
@@ -2979,7 +3074,7 @@ void *tcp_server(void *argument)
       {
          fp = fopen("/setup/smokestackr.txt", "r");
          if ( fp != NULL )
-         {  // ?�?��??�?�
+         {  // 파일이 있음
             fscanf(fp, "%s", RecvCode);
             fclose(fp);
          }
@@ -3294,7 +3389,7 @@ void *tcp_server(void *argument)
                continue;
             }
             
-            // YYMMDDhhmmss ==> 20YY-MM-DD hh:mm:ss Type?��? temp?� 변?�
+            // YYMMDDhhmmss ==> 20YY-MM-DD hh:mm:ss Type으로 temp에 변환
             if(strncmp(MsgData->dat, "ALL", 3) == 0)        PDUType = 0;
             else if(strncmp(MsgData->dat, "FIV", 3) == 0)   PDUType = 1;
             else if(strncmp(MsgData->dat, "HAF", 3) == 0)   PDUType = 2;
@@ -3315,7 +3410,8 @@ void *tcp_server(void *argument)
             memset(&time_rcvd, 0, sizeof(time_rcvd));
             strptime(temp, "%Y-%m-%d %H:%M:%S", &time_rcvd);
             ticks_fr = mktime(&time_rcvd);	// (KST)
-            lt_fr = localtime(&ticks_fr);
+            localtime_r(&ticks_fr, &lt_make);
+            lt_fr = &lt_make;
             ticks_make = time(NULL) + TIMEGAP;	// (KST)
             if(ticks_make < ticks_fr)
             {
@@ -3401,7 +3497,8 @@ void *tcp_server(void *argument)
 								break;
 						}
 						
-						lt_fr = localtime(&ticks_fr);
+                  localtime_r(&ticks_fr, &lt_make);
+                  lt_fr = &lt_make;
 						printf("SERVER:PDUH FR:%04d-%02d-%02d %02d:%02d:%02d\n", lt_fr->tm_year + 1900, lt_fr->tm_mon + 1, lt_fr->tm_mday, lt_fr->tm_hour, lt_fr->tm_min, lt_fr->tm_sec);
 
 						memset(temp, 0, sizeof(temp));
@@ -3420,7 +3517,8 @@ void *tcp_server(void *argument)
 						memset(&time_rcvd, 0, sizeof(time_rcvd));
 						strptime(temp, "%Y-%m-%d %H:%M:%S", &time_rcvd);
 						ticks_to = mktime(&time_rcvd);	// (KST)
-						lt_to = localtime(&ticks_to);
+                  localtime_r(&ticks_to, &lt_rcvd);
+                  lt_to = &lt_rcvd;
 						printf("SERVER:PDUH TO:%04d-%02d-%02d %02d:%02d:%02d\n", lt_to->tm_year + 1900, lt_to->tm_mon + 1, lt_to->tm_mday, lt_to->tm_hour, lt_to->tm_min, lt_to->tm_sec);
 						
 						switch ( lt_to->tm_min )
@@ -3498,13 +3596,14 @@ void *tcp_server(void *argument)
 								break;
 						}
 
-						lt_to = localtime(&ticks_to);
+                  localtime_r(&ticks_to, &lt_rcvd);
+                  lt_to = &lt_rcvd;
 						printf("SERVER:PDUH TO:%04d-%02d-%02d %02d:%02d:%02d\n", lt_to->tm_year + 1900, lt_to->tm_mon + 1, lt_to->tm_mday, lt_to->tm_hour, lt_to->tm_min, lt_to->tm_sec);
 
 						if ( ticks_fr <= ticks_to )
 						{
 							if ( sendTDUHs(clientfd) >= 0 )
-							{	// ?�?�완료
+							{	// 전송완료
 								printf("SERVER:Complete to TDUH\n");
 							}
 							client_cmd = PDUH_EVENT;
@@ -3572,12 +3671,12 @@ void *tcp_server(void *argument)
                Ticks_Cur = ticks_make;
                TickCFlag = 1;
 
-               if(ticks_rcvd - ticks_make >= 259200)     // ?�간차�? 72?�간 ?�상?
+               if(ticks_rcvd - ticks_make >= 259200)     // 시간차가 72시간 이상?
                   ticks_make = ticks_rcvd - 259200;
 
                ticks_make -= (ticks_make % 60);	// 00초로
                ticks_30make = ticks_make;
-               lt_make = localtime(&ticks_make);
+               localtime_r(&ticks_make, &curtime);
                ticks_server = ticks_make;
 
                pre_make_data();
@@ -3590,21 +3689,14 @@ void *tcp_server(void *argument)
 
                while (1)
                {
-                  curtime.tm_year = lt_make->tm_year;
-                  curtime.tm_mon  = lt_make->tm_mon;
-                  curtime.tm_mday = lt_make->tm_mday;
-                  curtime.tm_hour = lt_make->tm_hour;
-                  curtime.tm_min  = lt_make->tm_min;
-                  curtime.tm_sec  = lt_make->tm_sec;
-
                   if ( curtime.tm_hour == 0 && curtime.tm_min == 0)
-                  {  // ?�일�?감?�료 ?�???�청
+                  {  // 일일마감자료 생성 요청
                      daily_processS(ticks_make);
                      ticks_3make = ticks_make - 24*3600;
-                     lt_server = localtime(&ticks_3make);
+                     localtime_r(&ticks_3make, &lt_server);
                      DayFlag = 1;
-                     DayMonth[DayWrite] = lt_server->tm_mon + 1;
-                     DayDate[DayWrite]  = lt_server->tm_mday;
+                     DayMonth[DayWrite] = lt_server.tm_mon + 1;
+                     DayDate[DayWrite]  = lt_server.tm_mday;
                      if(++DayWrite >= 3) DayWrite = 0;
                      DayCount++;
                   }
@@ -3615,10 +3707,10 @@ void *tcp_server(void *argument)
                      Make_PowerCut_Data(ticks_make, ticks_server, 0);
 
                   ticks_make += 60;	// 1분 추가
-                  lt_make = localtime(&ticks_make);
+                  localtime_r(&ticks_make, &curtime);
                   if ( ticks_make >= ticks_rcvd )
                   {
-                     printf("SERVER:END:Creat Data5min/data30min:%04d-%02d-%02d %02d:%02d:%02d\n", lt_make->tm_year + 1900, lt_make->tm_mon + 1, lt_make->tm_mday, lt_make->tm_hour, lt_make->tm_min, lt_make->tm_sec);
+                     printf("SERVER:END:Creat Data5min/data30min:%04d-%02d-%02d %02d:%02d:%02d\n", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday, curtime.tm_hour, curtime.tm_min, curtime.tm_sec);
                      break;
                   }
                }
@@ -3626,20 +3718,13 @@ void *tcp_server(void *argument)
             else
             {
                ticks_make -= (ticks_make % 60);	// 00초로
-               lt_make = localtime(&ticks_make);
+               localtime_r(&ticks_make, &curtime);
                ticks_server = ticks_make;
 
                while (1)
                {
-                  curtime.tm_year = lt_make->tm_year;
-                  curtime.tm_mon  = lt_make->tm_mon;
-                  curtime.tm_mday = lt_make->tm_mday;
-                  curtime.tm_hour = lt_make->tm_hour;
-                  curtime.tm_min  = lt_make->tm_min;
-                  curtime.tm_sec  = lt_make->tm_sec;
-
                   if ( curtime.tm_hour == 0 && curtime.tm_min == 0)
-                  {  // ?�일�?감?�료 ?�???�청
+                  {  // 일일마감자료 생성 요청
                      for(idx = 0;  idx < MAX_SS;  idx++)
                      {
                         if(strcmp(tempSmoke[idx], "null") == 0)
@@ -3668,7 +3753,7 @@ void *tcp_server(void *argument)
                   }
 
                   if ( (curtime.tm_min % 5) == 4 )	// 4,9,14,19,24,29,34,39,44,49,54,59 분
-                  {  // ?�?�?�절구�??�료 ?�?� (5분?�료, 30분?�료)
+                  {  // 전원단절구간자료 삭제 (5분자료, 30분자료)
                      i = curtime.tm_mon + 1 - 1;
                      j = curtime.tm_mday - 1;
                      k = Calc_0_287(curtime.tm_hour, curtime.tm_min - 4);
@@ -3720,32 +3805,32 @@ void *tcp_server(void *argument)
                            }
                         }
                      }
-
-                     fp = fopen("/alive/datetime.txt", "w");
-                     if ( fp != NULL )
-                     {
-                        if ( curtime.tm_min == 59 )  // (cur_time.tm_sec == 56)
-                        {
-                           ticks_3make = (ticks_make + 4);
-                           lt_make = localtime(&ticks_3make);
-                           sprintf(temp, "%04d-%02d-%02d %02d:%02d:%02d", lt_make->tm_year + 1900, lt_make->tm_mon + 1, lt_make->tm_mday, lt_make->tm_hour, lt_make->tm_min, lt_make->tm_sec);
-                        }
-                        else
-                        {
-                           sprintf(temp, "%04d-%02d-%02d %02d:%02d:00", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday, curtime.tm_hour, curtime.tm_min + 1);
-                        }
-                        fprintf(fp, "%s\n", temp);
-                        fclose(fp);
-                     }
                   }
 							
-                  ticks_make -= 60;	// 1분 감?�
-                  lt_make = localtime(&ticks_make);
+                  ticks_make -= 60;	// 1분 감소
+                  localtime_r(&ticks_make, &curtime);
                   if ( ticks_make <= ticks_rcvd )
                   {
                      break;
                   }
                }
+            }
+
+            fp = fopen("/alive/datetime.txt", "w");
+            if ( fp != NULL )
+            {
+               if ( curtime.tm_min == 59 )  // (cur_time.tm_sec == 56)
+               {
+                  ticks_3make = (ticks_make + 4);
+                  localtime_r(&ticks_3make, &curtime);
+                  sprintf(temp, "%04d-%02d-%02d %02d:%02d:%02d", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday, curtime.tm_hour, curtime.tm_min, curtime.tm_sec);
+               }
+               else
+               {
+                  sprintf(temp, "%04d-%02d-%02d %02d:%02d:00", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday, curtime.tm_hour, curtime.tm_min + 1);
+               }
+               fprintf(fp, "%s\n", temp);
+               fclose(fp);
             }
 
             for(idx = 0;  idx < MAX_SS;  idx++)
@@ -3756,7 +3841,7 @@ void *tcp_server(void *argument)
          }
          else if(strncmp(MsgData->command, "PFCC", 4) == 0)
          {
-            uint8_t j, idx;
+            int         j, idx;
             char			facility[5];
             char			temp[64];
 
@@ -3878,7 +3963,7 @@ void *tcp_server(void *argument)
          }
          else if(strncmp(MsgData->command, "PAST", 4) == 0)
          {
-            uint8_t  i, j, idx, item, okflag;
+            int      i, j, idx, item, okflag;
             char     temp[10];
 
             memset(temp, 0x00, sizeof(temp));
@@ -4057,7 +4142,7 @@ void *tcp_server(void *argument)
          }
          else if(strncmp(MsgData->command, "PFRS", 4) == 0)
          {
-            uint8_t  i, j, idx, item, okflag;
+            int      i, j, idx, item, okflag;
             char     temp[10];
 
             memset(temp, 0x00, sizeof(temp));

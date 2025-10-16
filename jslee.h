@@ -7,10 +7,12 @@
 #define MAX_FACILITY    16
 #define MAX_ADC_COUNT   100
 #define MAX_SS          4
+#define MAX_CHIM        4
+#define MAX_TRANS       4
 
 #define MAXARRAY        5
 
-#define PARSESIZE       20    // Max Parse Item
+#define PARSESIZE       50    // Max Parse Item
 #define MAXPARSEMSG     25    // Max Parse String = 25 chars
 
 #define TIMEGAP         0     // 32400
@@ -157,18 +159,30 @@ typedef enum {
    SC1_ID,     // 95
    SC2_ID,     // 96
    SC3_ID,     // 97
+   SC4_ID,     // 98
+   SC5_ID,     // 99
+   SC6_ID,     // 100
+   SC7_ID,     // 101
 
-   SSU1_ID,    // 98
-   SSU2_ID,    // 99
-   SSU3_ID,    // 100
-   SSU4_ID,    // 101
+   SSU1_ID,    // 102
+   SSU2_ID,    // 103
+   SSU3_ID,    // 104
+   SSU4_ID,    // 105
+   SSU5_ID,    // 106
+   SSU6_ID,    // 107
+   SSU7_ID,    // 108
+   SSU8_ID,    // 109
 
-   SSC1_ID,    // 102
-   SSC2_ID,    // 103
-   SSC3_ID,    // 104
-   SSC4_ID,    // 105
+   SSC1_ID,    // 110
+   SSC2_ID,    // 111
+   SSC3_ID,    // 112
+   SSC4_ID,    // 113
+   SSC5_ID,    // 114
+   SSC6_ID,    // 115
+   SSC7_ID,    // 116
+   SSC8_ID,    // 117
 
-   GW_TYPE_ID, // 106
+   GW_TYPE_ID, // 118
 
    MAX_ID
 } Header_Msg_ID;
@@ -224,7 +238,7 @@ extern uint8_t  ComType;
 extern uint8_t  PwdFlag;
 extern uint8_t  TypeID;
 extern uint8_t  SubBDID;
-extern uint8_t  ChInfo;
+extern int      ChInfo;
 
 extern ParseValue  RxParseVal;
 
@@ -246,7 +260,7 @@ extern char     TxBuff2[512];
 extern int      RxFlag4;
 extern int      RxState4;
 extern int      TxBuff4Cnt;
-extern char     TxBuff4[100];
+extern char     TxBuff4[2048];
 
 extern int      RxFlag6;
 extern int      RxState6;
@@ -256,16 +270,16 @@ extern char     TxBuff6[100];
 extern ParseMsg RxParseBuff;
 extern ParseMsg TxParseBuff;
 
-extern uint8_t  LCDIndex;
-extern uint8_t  LCDFlag;
-extern uint8_t  CurTemp;
-extern uint8_t  CurPress;
-extern uint8_t  CurpH;
-extern uint8_t  CurCur1;
-extern uint8_t  CurCur2;
-extern uint8_t  CurCur3;
-extern uint8_t  CurCur4;
-extern uint8_t  CurCIdx;
+extern int      LCDIndex;
+extern int      LCDFlag;
+extern int      CurTemp;
+extern int      CurPress;
+extern int      CurpH;
+extern int      CurCur1;
+extern int      CurCur2;
+extern int      CurCur3;
+extern int      CurCur4;
+extern int      CurCIdx;
 
 extern uint8_t  TestMode;
 
@@ -371,9 +385,17 @@ extern TRANSData   P30Min[MAX_SS];        // 방지장치 교대 운전 30분 자료
 extern ADC_Info    EInfo[MAX_SS];         // 배출장치 교대 운전 자료
 extern ADC_Info    FInfo[MAX_SS];         // 송풍장치 교대 운전 자료
 extern ADC_Info    PInfo[MAX_SS];         // 방지장치 교대 운전 자료
-extern ADC_InfoN   EInfoInt[MAX_SS];      // 배출장치 교대 운전 자료
-extern ADC_InfoN   FInfoInt[MAX_SS];      // 송풍장치 교대 운전 자료
-extern ADC_InfoN   PInfoInt[MAX_SS];      // 방지장치 교대 운전 자료
+
+extern uint8_t     eTransNum[MAX_TRANS];
+extern uint8_t     TransNum[MAX_TRANS];
+extern TRANSData   E5MinInt[MAX_SS][MAX_TRANS][6]; // 배출장치 교대 운전 5분 자료
+extern TRANSData   P5MinInt[MAX_SS][MAX_TRANS][6]; // 방지장치 교대 운전 5분 자료
+extern TRANSData   E30MinInt[MAX_SS][MAX_TRANS];   // 배출장치 교대 운전 30분 자료
+extern TRANSData   P30MinInt[MAX_SS][MAX_TRANS];   // 방지장치 교대 운전 30분 자료
+
+extern ADC_InfoN   EInfoInt[MAX_SS][MAX_TRANS];    // 배출장치 교대 운전 자료
+extern ADC_InfoN   FInfoInt[MAX_SS];               // 송풍장치 교대 운전 자료
+extern ADC_InfoN   PInfoInt[MAX_SS][MAX_TRANS];    // 방지장치 교대 운전 자료
 
 extern uint8_t     Rep5SecCntr;
 extern uint8_t     Rep5MinCntr;
@@ -454,29 +476,35 @@ extern uint8_t ErunCurr[MAX_CH]; // 배출시설 현재가동상태
 extern uint8_t PrunPrvs[MAX_CH]; // 방지시설 이전가동상태
 extern uint8_t PrunCurr[MAX_CH]; // 방지시설 현재가동상태
 extern uint16_t TEoffon[MAX_SS]; // 배출시설 가동시작 시점
+extern uint16_t TEoffonInt[MAX_SS][MAX_TRANS];
 extern uint16_t TFoffon[MAX_SS];
 extern uint16_t TPoffon[MAX_SS];
 extern uint16_t TEonoff[MAX_SS]; // 방지시설 가동중지 시점
 extern uint16_t TFonoff[MAX_SS];
 extern uint16_t TPonoff[MAX_SS];
+extern uint16_t TPonoffInt[MAX_SS][MAX_TRANS];
 extern uint8_t TEErunPrvs[MAX_SS];  // 배출시설 이전가동상태
+extern uint8_t TEErunPrvsInt[MAX_SS][MAX_TRANS];
 extern uint8_t TFErunPrvs[MAX_SS];
 extern uint8_t TPErunPrvs[MAX_SS];
 extern uint8_t TEErunCurr[MAX_SS];  // 배출시설 현재가동상태
+extern uint8_t TEErunCurrInt[MAX_SS][MAX_TRANS];
 extern uint8_t TFErunCurr[MAX_SS];
 extern uint8_t TPErunCurr[MAX_SS];
 extern uint8_t TEPrunPrvs[MAX_SS];  // 방지시설 이전가동상태
 extern uint8_t TFPrunPrvs[MAX_SS];
 extern uint8_t TPPrunPrvs[MAX_SS];
+extern uint8_t TPPrunPrvsInt[MAX_SS][MAX_TRANS];
 extern uint8_t TEPrunCurr[MAX_SS];  // 방지시설 현재가동상태
 extern uint8_t TFPrunCurr[MAX_SS];
 extern uint8_t TPPrunCurr[MAX_SS];
+extern uint8_t TPPrunCurrInt[MAX_SS][MAX_TRANS];
 // ----------------------------------------------------------------
 extern uint8_t  GW_Type;
 
 extern char     ComCode [MAXPARSEMSG];
 extern char     SmokeStack[MAX_SS][MAXPARSEMSG];
-extern char     DataPath  [MAX_SS][10];
+extern char     DataPath  [MAX_SS][15];
 
 extern uint8_t  UartType[10];
 extern uint8_t  YearDateTime[7];
@@ -488,8 +516,8 @@ extern uint8_t  LCDOnCntr;
 extern uint8_t  LCDType;
 extern uint8_t  LED_Flag;
 
-extern uint8_t  FirstCH[MAX_SS];
-extern uint8_t  LastCH [MAX_SS];
+extern int      FirstCH[MAX_SS];
+extern int      LastCH [MAX_SS];
 
 //-----------------------------------------------------------------------------------------
 

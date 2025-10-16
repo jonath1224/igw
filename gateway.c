@@ -62,11 +62,11 @@
 #define  HR24  1
 #define  _XOPEN_SOURCE
 
-//#define  RS485_2ND
+#define  RS485_2ND
 #define  NEW_ADC_SCHEME
 
 #define  INI_485_ID     1
-#define  MAX_485_ID     3
+#define  MAX_485_ID     (MAX_SS - 1)
 
 #define  CLIENTB_FIFO   "/tmp/clientb_fifo"
 #define  CLIENTA_FIFO   "/tmp/clienta_fifo"
@@ -103,15 +103,15 @@ static int saved_uartfd6 = -1;            /*serial port fd */
 static int data_tm_mon_save = 12;
 static int data_tm_day_save = 31;
 
-static	uint8_t	flag_data_to_clientB[MAX_SS] = { 0, 0, 0, 0 };
+static	uint8_t	flag_data_to_clientB[MAX_SS];
 
 static uint8_t Timer500ms = 0;
 static uint8_t TimeTick = 0;
 static uint8_t TimeTickB = 0;
 static timer_t basic_timerID;
 
-char	tempCom[10];
-char	tempSmoke[MAX_SS][6] = { "null", "null", "null", "null" };
+char	tempCom[MAXPARSEMSG];
+char	tempSmoke[MAX_SS][6];
 
 BYTE kecoUserKey[16] = {0xE9,0xF3,0x94,0x37,0x0A,0xD4,0x05,0x89,0x88,0xE3,0x4F,0x8F,0x08,0x17,0x79,0xF1};
 BYTE kecoIV[16] = {0x6F,0xBA,0xD9,0xFA,0x36,0x16,0x25,0x01,0x26,0x8D,0x66,0xA7,0x35,0xA8,0x1A,0x81};
@@ -139,6 +139,7 @@ extern	uint16_t crc16(char* pData, int length);
 extern void *tcp_server(void *argument);
 extern void *spi_process(void *argument);
 extern void *tcp_server_client(void *argument);
+extern void Check_Server(void);
 
 void reset_tty_atexit1(void)
 {
@@ -223,6 +224,26 @@ void  RemoveQutation(char *instr, char *outstr, int len)
       digit = instr[i];
       if(digit != '"')  outstr[idx++] = digit;
    }
+}
+
+void to_base36(unsigned int num, char *result, int digitnum) {
+   const char  *digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+   char        buffer[10]; // 충분한 버퍼 (최대 32비트 숫자도 충분히 표현 가능)
+   int         i = 0, j;
+
+   if(digitnum == 4)       num = num - 10000 + 466560;
+   else if(digitnum == 2)  num = num - 100 + 360;
+
+   while (num > 0) {
+      buffer[i++] = digits[num % 36];
+      num /= 36;
+   }
+
+   // 뒤집기
+   for (j = 0; j < i; j++) {
+      result[j] = buffer[i - j - 1];
+   }
+   result[i] = '\0';
 }
 
 void pre_make_dataN(void)
@@ -468,36 +489,29 @@ void clean_5sec_data(void)
 
 void Clear_TransInfoN(void)
 {
-   int   i, ch, ssidx, abindex;
+   int   i, j, ch, ssidx, abindex;
+   char  efaci[MAX_TRANS][10], faci[MAX_TRANS][10];
 
    for(i = 0;  i < MAX_SS;  i++)
    {
       if(strcmp(tempSmoke[i], "null") == 0)
          continue;
 
-      memset(E5Min[i][0].Trans, 0x00, 4);
+      for(j = 0;  j < MAX_TRANS;  j++)
+         memset(E5MinInt[i][j][0].Trans, 0x00, 4);
       memset(F5Min[i][0].Trans, 0x00, 4);
-      memset(P5Min[i][0].Trans, 0x00, 4);
+      for(j = 0;  j < MAX_TRANS;  j++)
+         memset(P5MinInt[i][j][0].Trans, 0x00, 4);
 
-      memset(EInfoInt[i].Type, 0x00, 10);
-      strcpy(EInfoInt[i].Type, "\"null\"");
-      memset(EInfoInt[i].Status, 0x00, 10);
-      strcpy(EInfoInt[i].Status, "\"null\"");
-      memset(EInfoInt[i].Facility, 0x00, 10);
-      strcpy(EInfoInt[i].Facility, "\"null\"");
-      memset(&EInfoInt[i].PFacility, 0x00, 40);
-      strcpy(EInfoInt[i].PFacility[0], "\"null\"");
-      strcpy(EInfoInt[i].PFacility[1], "\"null\"");
-      strcpy(EInfoInt[i].PFacility[2], "\"null\"");
-      strcpy(EInfoInt[i].PFacility[3], "\"null\"");
-      memset(EInfoInt[i].Option, 0x00, 10);
-      strcpy(EInfoInt[i].Option, "\"null\"");
-      EInfoInt[i].Chimney = 0;
-      EInfoInt[i].Min = 0;
-      EInfoInt[i].Max = 0;
-      EInfoInt[i].Ref = 0;
-      EInfoInt[i].OptValue = 0;
-
+      TransNum[i] = 0;
+      eTransNum[i] = 0;
+      for(j = 0;  j < MAX_TRANS;  j++)
+      {
+         memset(efaci[i], 0x00, 10);
+         strcpy(efaci[i], "\"null\"");
+         memset(faci[i], 0x00, 10);
+         strcpy(faci[i], "\"null\"");
+      }
       for(ch = 0;  ch < MAX_CH;  ch++)
       {
          if((AdcInfoInt[ch].Chimney & (1 << i)) == 0)
@@ -509,29 +523,77 @@ void Clear_TransInfoN(void)
          else if(AdcInfoInt[ch].Type[1] == 'f') ssidx = 3;
          else                                   continue;
 
-         if(AdcInfoInt[ch].Facility[1] == 'E')        E5Min[i][0].Trans[ssidx] = ch | 0x80;
+         if(AdcInfoInt[ch].Facility[1] == 'E')
+         {
+            for(j = 0;  j < eTransNum[i];  j++)
+            {
+               if(strcmp(AdcInfoInt[ch].Facility, efaci[j]) == 0)
+                  break;
+            }
+            if(j < eTransNum[i])
+               E5MinInt[i][j][0].Trans[ssidx] = ch | 0x80;
+            else
+            {
+               strcpy(efaci[eTransNum[i]], AdcInfoInt[ch].Facility);
+               eTransNum[i]++;
+            }
+         }
+         else if(AdcInfoInt[ch].Facility[1] == 'P')
+         {
+            for(j = 0;  j < TransNum[i];  j++)
+            {
+               if(strcmp(AdcInfoInt[ch].Facility, faci[j]) == 0)
+                  break;
+            }
+            if(j < TransNum[i])
+               P5MinInt[i][j][0].Trans[ssidx] = ch | 0x80;
+            else
+            {
+               strcpy(faci[TransNum[i]], AdcInfoInt[ch].Facility);
+               TransNum[i]++;
+            }
+         }
          else if(AdcInfoInt[ch].Facility[1] == 'F')   F5Min[i][0].Trans[ssidx] = ch | 0x80;
-         else if(AdcInfoInt[ch].Facility[1] == 'P')   P5Min[i][0].Trans[ssidx] = ch | 0x80;
       }
 
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(j = 0;  j < MAX_TRANS;  j++)
       {
-         ssidx = E5Min[i][0].Trans[ch];
-         if(ssidx & 0x80)
+         memset(EInfoInt[i][j].Type, 0x00, 10);
+         strcpy(EInfoInt[i][j].Type, "\"null\"");
+         memset(EInfoInt[i][j].Status, 0x00, 10);
+         strcpy(EInfoInt[i][j].Status, "\"null\"");
+         memset(EInfoInt[i][j].Facility, 0x00, 10);
+         strcpy(EInfoInt[i][j].Facility, "\"null\"");
+         memset(&EInfoInt[i][j].PFacility, 0x00, 10*MAX_SS);
+         for(ch = 0;  ch < MAX_SS;  ch++)
+            strcpy(EInfoInt[i][j].PFacility[ch], "\"null\"");
+         memset(EInfoInt[i][j].Option, 0x00, 10);
+         strcpy(EInfoInt[i][j].Option, "\"null\"");
+         EInfoInt[i][j].Chimney = 0;
+         EInfoInt[i][j].Min = 0;
+         EInfoInt[i][j].Max = 0;
+         EInfoInt[i][j].Ref = 0;
+         EInfoInt[i][j].OptValue = 0;
+
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
          {
-            if(abindex == 0)
+            ssidx = E5MinInt[i][j][0].Trans[ch];
+            if(ssidx & 0x80)
             {
-               if(strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"\"") != 0 &&
-                  strcmp(AdcInfoInt[ssidx & 0x7F].PFacility[i], "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].PFacility[i], "\"\"") != 0)
+               if(abindex == 0)
                {
-                  abindex = 1;
-                  memcpy(&EInfoInt[i], &AdcInfoInt[ssidx & 0x7F], sizeof(ADC_InfoN));
-                  EInfoInt[i].Type[1] = 'A';
-                  //strcpy(EInfoInt[i].PFacility[i], AdcInfoInt[ssidx & 0x7F].PFacility[i]);
+                  if(strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"\"") != 0 &&
+                     strcmp(AdcInfoInt[ssidx & 0x7F].PFacility[i], "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].PFacility[i], "\"\"") != 0)
+                  {
+                     abindex = 1;
+                     memcpy(&EInfoInt[i][j], &AdcInfoInt[ssidx & 0x7F], sizeof(ADC_InfoN));
+                     EInfoInt[i][j].Type[1] = 'A';
+                     //strcpy(EInfoInt[i][j].PFacility[i], AdcInfoInt[ssidx & 0x7F].PFacility[i]);
+                  }
+                  else
+                     E5MinInt[i][j][0].Trans[ch] = 0x00;
                }
-               else
-                  E5Min[i][0].Trans[ch] = 0x00;
             }
          }
       }
@@ -542,11 +604,9 @@ void Clear_TransInfoN(void)
       strcpy(FInfoInt[i].Status, "\"null\"");
       memset(FInfoInt[i].Facility, 0x00, 10);
       strcpy(FInfoInt[i].Facility, "\"null\"");
-      memset(&FInfoInt[i].PFacility, 0x00, 40);
-      strcpy(FInfoInt[i].PFacility[0], "\"null\"");
-      strcpy(FInfoInt[i].PFacility[1], "\"null\"");
-      strcpy(FInfoInt[i].PFacility[2], "\"null\"");
-      strcpy(FInfoInt[i].PFacility[3], "\"null\"");
+      memset(&FInfoInt[i].PFacility, 0x00, 10*MAX_SS);
+      for(ch = 0;  ch < MAX_SS;  ch++)
+         strcpy(FInfoInt[i].PFacility[ch], "\"null\"");
       memset(FInfoInt[i].Option, 0x00, 10);
       strcpy(FInfoInt[i].Option, "\"null\"");
       FInfoInt[i].Min = 0;
@@ -574,40 +634,42 @@ void Clear_TransInfoN(void)
           }
       }
 
-      memset(PInfoInt[i].Type, 0x00, 10);
-      strcpy(PInfoInt[i].Type, "\"null\"");
-      memset(PInfoInt[i].Status, 0x00, 10);
-      strcpy(PInfoInt[i].Status, "\"null\"");
-      memset(PInfoInt[i].Facility, 0x00, 10);
-      strcpy(PInfoInt[i].Facility, "\"null\"");
-      memset(&PInfoInt[i].PFacility, 0x00, 40);
-      strcpy(PInfoInt[i].PFacility[0], "\"null\"");
-      strcpy(PInfoInt[i].PFacility[1], "\"null\"");
-      strcpy(PInfoInt[i].PFacility[2], "\"null\"");
-      strcpy(PInfoInt[i].PFacility[3], "\"null\"");
-      memset(PInfoInt[i].Option, 0x00, 10);
-      strcpy(PInfoInt[i].Option, "\"null\"");
-      PInfoInt[i].Min = 0;
-      PInfoInt[i].Max = 0;
-      PInfoInt[i].Ref = 0;
-      PInfoInt[i].OptValue = 0;
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(j = 0;  j < MAX_TRANS;  j++)
       {
-         ssidx = P5Min[i][0].Trans[ch];
-         if(ssidx & 0x80)
+         memset(PInfoInt[i][j].Type, 0x00, 10);
+         strcpy(PInfoInt[i][j].Type, "\"null\"");
+         memset(PInfoInt[i][j].Status, 0x00, 10);
+         strcpy(PInfoInt[i][j].Status, "\"null\"");
+         memset(PInfoInt[i][j].Facility, 0x00, 10);
+         strcpy(PInfoInt[i][j].Facility, "\"null\"");
+         memset(&PInfoInt[i][j].PFacility, 0x00, 10*MAX_SS);
+         for(ch = 0;  ch < MAX_SS;  ch++)
+            strcpy(PInfoInt[i][j].PFacility[ch], "\"null\"");
+         memset(PInfoInt[i][j].Option, 0x00, 10);
+         strcpy(PInfoInt[i][j].Option, "\"null\"");
+         PInfoInt[i][j].Min = 0;
+         PInfoInt[i][j].Max = 0;
+         PInfoInt[i][j].Ref = 0;
+         PInfoInt[i][j].OptValue = 0;
+
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
          {
-            if(abindex == 0)
+            ssidx = P5MinInt[i][j][0].Trans[ch];
+            if(ssidx & 0x80)
             {
-               if(strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"\"") != 0)
+               if(abindex == 0)
                {
-                  abindex = 1;
-                  memcpy(&PInfoInt[i], &AdcInfoInt[ssidx & 0x7F], sizeof(ADC_Info));
-                  PInfoInt[i].Type[1] = 'A';
-                  //strcpy(PInfoInt[i].PFacility[i], AdcInfoInt[ssidx & 0x7F].PFacility[i]);
+                  if(strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"\"") != 0)
+                  {
+                     abindex = 1;
+                     memcpy(&PInfoInt[i][j], &AdcInfoInt[ssidx & 0x7F], sizeof(ADC_Info));
+                     PInfoInt[i][j].Type[1] = 'A';
+                     //strcpy(PInfoInt[i][j].PFacility[i], AdcInfoInt[ssidx & 0x7F].PFacility[i]);
+                  }
+                  else
+                     P5MinInt[i][j][0].Trans[ch] = 0x00;
                }
-               else
-                  P5Min[i][0].Trans[ch] = 0x00;
             }
          }
       }
@@ -752,16 +814,29 @@ void Clear_TransInfo(void)
 
 void Clear_TransDataN(int ptr)
 {
-   int   i, ch, ssidx, abindex;
+   int   i, j, ch, ssidx, abindex;
+   char  efaci[MAX_TRANS][10], faci[MAX_TRANS][10];
 
    for(i = 0;  i < MAX_SS;  i++)
    {
       if(strcmp(tempSmoke[i], "null") == 0)
          continue;
 
-      memset(&E5Min[i][ptr], 0x00, sizeof(TRANSData)); 
+      for(j = 0;  j < MAX_TRANS;  j++)
+         memset(&E5MinInt[i][j][ptr], 0x00, sizeof(TRANSData));
       memset(&F5Min[i][ptr], 0x00, sizeof(TRANSData)); 
-      memset(&P5Min[i][ptr], 0x00, sizeof(TRANSData)); 
+      for(j = 0;  j < MAX_TRANS;  j++)
+         memset(&P5MinInt[i][j][ptr], 0x00, sizeof(TRANSData));
+
+      TransNum[i] = 0;
+      eTransNum[i] = 0;
+      for(j = 0;  j < MAX_TRANS;  j++)
+      {
+         memset(efaci[i], 0x00, 10);
+         strcpy(efaci[i], "\"null\"");
+         memset(faci[i], 0x00, 10);
+         strcpy(faci[i], "\"null\"");
+      }
       for(ch = 0;  ch < MAX_CH;  ch++)
       {
          if((AdcInfoInt[ch].Chimney & (1 << i)) == 0)
@@ -771,45 +846,76 @@ void Clear_TransDataN(int ptr)
          else if(AdcInfoInt[ch].Type[1] == 'c') ssidx = 1;
          else if(AdcInfoInt[ch].Type[1] == 'e') ssidx = 2;
          else if(AdcInfoInt[ch].Type[1] == 'f') ssidx = 3;
-         else                                continue;
+         else                                   continue;
 
-         if(AdcInfoInt[ch].Facility[1] == 'E')        E5Min[i][ptr].Trans[ssidx] = ch | 0x80;
-         else if(AdcInfoInt[ch].Facility[1] == 'F')   F5Min[i][ptr].Trans[ssidx] = ch | 0x80;
-         else if(AdcInfoInt[ch].Facility[1] == 'P')   P5Min[i][ptr].Trans[ssidx] = ch | 0x80;
-      }
-
-      strncpy(E5Min[i][ptr].Status.FacCode,  "     ", 5);
-      strncpy(E5Min[i][ptr].Status.PFacCode, "     ", 5);
-      E5Min[i][ptr].Status.State     = 0xFF;
-      E5Min[i][ptr].Status.Operation = 0xFF;
-      E5Min[i][ptr].Status.Value     = 0;
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
-      {
-         ssidx = E5Min[i][ptr].Trans[ch];
-         if(ssidx & 0x80)
+         if(AdcInfoInt[ch].Facility[1] == 'E')
          {
-            if(abindex == 0)
+            for(j = 0;  j < eTransNum[i];  j++)
             {
-               if(strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"\"") != 0 &&
-                  strcmp(AdcInfoInt[ssidx & 0x7F].PFacility[i], "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].PFacility[i], "\"\"") != 0)
-               {
-                  abindex = 1;
-                  memcpy(&E5Min[i][ptr].Info, &AdcInfo[ssidx & 0x7F], sizeof(ADC_Info));
-                  E5Min[i][ptr].Info.Type[1] = 'A';
-                  strcpy(E5Min[i][ptr].Info.PFacility, AdcInfoInt[ssidx & 0x7F].PFacility[i]);
-
-                  strncpy(E5Min[i][ptr].Status.FacCode, &AdcInfoInt[ssidx & 0x7F].Facility[1], 5);
-                  strncpy(E5Min[i][ptr].Status.PFacCode, &AdcInfoInt[ssidx & 0x7F].PFacility[i][1], 5);
-               }
-               else
-                  E5Min[i][ptr].Trans[ch] = 0x00;
+               if(strcmp(AdcInfoInt[ch].Facility, efaci[j]) == 0)
+                  break;
             }
+            if(j < eTransNum[i])
+               E5MinInt[i][j][ptr].Trans[ssidx] = ch | 0x80;
             else
             {
-               if(strncmp(&AdcInfoInt[ssidx & 0x7F].Facility[1], E5Min[i][ptr].Status.FacCode, 5) != 0 ||
-                  strncmp(&AdcInfoInt[ssidx & 0x7F].PFacility[i][1], E5Min[i][ptr].Status.PFacCode, 5) != 0)
-                  E5Min[i][ptr].Trans[ch] = 0x00;
+               strcpy(efaci[eTransNum[i]], AdcInfoInt[ch].Facility);
+               eTransNum[i]++;
+            }
+         }
+         else if(AdcInfoInt[ch].Facility[1] == 'P')
+         {
+            for(j = 0;  j < TransNum[i];  j++)
+            {
+               if(strcmp(AdcInfoInt[ch].Facility, faci[j]) == 0)
+                  break;
+            }
+            if(j < TransNum[i])
+               P5MinInt[i][j][ptr].Trans[ssidx] = ch | 0x80;
+            else
+            {
+               strcpy(faci[TransNum[i]], AdcInfoInt[ch].Facility);
+               TransNum[i]++;
+            }
+         }
+         else if(AdcInfoInt[ch].Facility[1] == 'F')   F5Min[i][ptr].Trans[ssidx] = ch | 0x80;
+      }
+
+      for(j = 0;  j < eTransNum[i];  j++)
+      {
+         strncpy(E5MinInt[i][j][ptr].Status.FacCode,  "     ", 5);
+         strncpy(E5MinInt[i][j][ptr].Status.PFacCode, "     ", 5);
+         E5MinInt[i][j][ptr].Status.State     = 0xFF;
+         E5MinInt[i][j][ptr].Status.Operation = 0xFF;
+         E5MinInt[i][j][ptr].Status.Value     = 0;
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
+         {
+            ssidx = E5MinInt[i][j][ptr].Trans[ch];
+            if(ssidx & 0x80)
+            {
+               if(abindex == 0)
+               {
+                  if(strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"\"") != 0 &&
+                     strcmp(AdcInfoInt[ssidx & 0x7F].PFacility[i], "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].PFacility[i], "\"\"") != 0)
+                  {
+                     abindex = 1;
+                     memcpy(&E5MinInt[i][j][ptr].Info, &AdcInfo[ssidx & 0x7F], sizeof(ADC_Info));
+                     E5MinInt[i][j][ptr].Info.Type[1] = 'A';
+                     strcpy(E5MinInt[i][j][ptr].Info.PFacility, AdcInfoInt[ssidx & 0x7F].PFacility[i]);
+
+                     strncpy(E5MinInt[i][j][ptr].Status.FacCode, &AdcInfoInt[ssidx & 0x7F].Facility[1], 5);
+                     strncpy(E5MinInt[i][j][ptr].Status.PFacCode, &AdcInfoInt[ssidx & 0x7F].PFacility[i][1], 5);
+                  }
+                  else
+                     E5MinInt[i][j][ptr].Trans[ch] = 0x00;
+               }
+               else
+               {
+                  if(strncmp(&AdcInfoInt[ssidx & 0x7F].Facility[1], E5MinInt[i][j][ptr].Status.FacCode, 5) != 0 ||
+                     strncmp(&AdcInfoInt[ssidx & 0x7F].PFacility[i][1], E5MinInt[i][j][ptr].Status.PFacCode, 5) != 0)
+                     E5MinInt[i][j][ptr].Trans[ch] = 0x00;
+               }
             }
          }
       }
@@ -847,35 +953,38 @@ void Clear_TransDataN(int ptr)
          }
       }
 
-      strncpy(P5Min[i][ptr].Status.FacCode,  "     ", 5);
-      strncpy(P5Min[i][ptr].Status.PFacCode, "     ", 5);
-      P5Min[i][ptr].Status.State     = 0xFF;
-      P5Min[i][ptr].Status.Operation = 0xFF;
-      P5Min[i][ptr].Status.Value     = 0;
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(j = 0;  j < TransNum[i];  j++)
       {
-         ssidx = P5Min[i][ptr].Trans[ch];
-         if(ssidx & 0x80)
+         strncpy(P5MinInt[i][j][ptr].Status.FacCode,  "     ", 5);
+         strncpy(P5MinInt[i][j][ptr].Status.PFacCode, "     ", 5);
+         P5MinInt[i][j][ptr].Status.State     = 0xFF;
+         P5MinInt[i][j][ptr].Status.Operation = 0xFF;
+         P5MinInt[i][j][ptr].Status.Value     = 0;
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
          {
-            if(abindex == 0)
+            ssidx = P5MinInt[i][j][ptr].Trans[ch];
+            if(ssidx & 0x80)
             {
-               if(strcmp(AdcInfo[ssidx & 0x7F].Facility, "\"null\"") != 0 && strcmp(AdcInfo[ssidx & 0x7F].Facility, "\"\"") != 0)
+               if(abindex == 0)
                {
-                  abindex = 1;
-                  memcpy(&P5Min[i][ptr].Info, &AdcInfo[ssidx & 0x7F], sizeof(ADC_Info));
-                  P5Min[i][ptr].Info.Type[1] = 'A';
-                  strcpy(P5Min[i][ptr].Info.PFacility, AdcInfoInt[ssidx & 0x7F].PFacility[i]);
+                  if(strcmp(AdcInfo[ssidx & 0x7F].Facility, "\"null\"") != 0 && strcmp(AdcInfo[ssidx & 0x7F].Facility, "\"\"") != 0)
+                  {
+                     abindex = 1;
+                     memcpy(&P5MinInt[i][j][ptr].Info, &AdcInfo[ssidx & 0x7F], sizeof(ADC_Info));
+                     P5MinInt[i][j][ptr].Info.Type[1] = 'A';
+                     strcpy(P5MinInt[i][j][ptr].Info.PFacility, AdcInfoInt[ssidx & 0x7F].PFacility[i]);
 
-                  strncpy(P5Min[i][ptr].Status.FacCode, &AdcInfoInt[ssidx & 0x7F].Facility[1], 5);
+                     strncpy(P5MinInt[i][j][ptr].Status.FacCode, &AdcInfoInt[ssidx & 0x7F].Facility[1], 5);
+                  }
+                  else
+                     P5MinInt[i][j][ptr].Trans[ch] = 0x00;
                }
                else
-                  P5Min[i][ptr].Trans[ch] = 0x00;
-            }
-            else
-            {
-               if(strncmp(&AdcInfoInt[ssidx & 0x7F].Facility[1], P5Min[i][ptr].Status.FacCode, 5) != 0)
-                  P5Min[i][ptr].Trans[ch] = 0x00;
+               {
+                  if(strncmp(&AdcInfoInt[ssidx & 0x7F].Facility[1], P5MinInt[i][j][ptr].Status.FacCode, 5) != 0)
+                     P5MinInt[i][j][ptr].Trans[ch] = 0x00;
+               }
             }
          }
       }
@@ -1016,7 +1125,7 @@ void Clear_TransData(int ptr)
 //----------------------------------------------------------------------------------------------
 void make_5min_dataN(int	ptr, int ref5ptr)
 {
-   int         i, j, ch, ssidx;
+   int         i, j, k, ch, ssidx;
    REPORTData  *repdata;
    int         ncntr, abcntr, nsum, tsum, avg, abindex;
    ChimneyData *CData;
@@ -1089,31 +1198,34 @@ void make_5min_dataN(int	ptr, int ref5ptr)
          }
       }
 
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(k = 0;  k < eTransNum[i];  k++)
       {
-         ssidx = E5Min[i][ptr].Trans[ch];
-         if(ssidx & 0x80)
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
          {
-            //if(E5Min[i][ptr].Status.Operation == 0xFF)
+            ssidx = E5MinInt[i][k][ptr].Trans[ch];
+            if(ssidx & 0x80)
             {
-               if(abindex == 0)
+               //if(E5MinInt[i][k][ptr].Status.Operation == 0xFF)
                {
-                  abindex = 1;
-                  E5Min[i][ptr].Status.Operation = repdata->Status[ssidx & 0x7F].Operation;
-                  E5Min[i][ptr].Status.Value = repdata->Status[ssidx & 0x7F].Value;
-                  E5Min[i][ptr].Status.State = repdata->Status[ssidx & 0x7F].State;
-                  printf("DATA:Update Status : %d, %d, %d\n", E5Min[i][ptr].Status.Operation,
-                  E5Min[i][ptr].Status.Value, E5Min[i][ptr].Status.State);
-               }
-               else if(repdata->Status[ssidx & 0x7F].Operation == 1 && E5Min[i][ptr].Status.Operation != 1)
-               {
-                  abindex = 1;
-                  E5Min[i][ptr].Status.Operation = repdata->Status[ssidx & 0x7F].Operation;
-                  E5Min[i][ptr].Status.Value = repdata->Status[ssidx & 0x7F].Value;
-                  E5Min[i][ptr].Status.State = repdata->Status[ssidx & 0x7F].State;
-                  printf("DATA:Update Status : %d, %d, %d\n", E5Min[i][ptr].Status.Operation,
-                  E5Min[i][ptr].Status.Value, E5Min[i][ptr].Status.State);
+                  if(abindex == 0)
+                  {
+                     abindex = 1;
+                     E5MinInt[i][k][ptr].Status.Operation = repdata->Status[ssidx & 0x7F].Operation;
+                     E5MinInt[i][k][ptr].Status.Value = repdata->Status[ssidx & 0x7F].Value;
+                     E5MinInt[i][k][ptr].Status.State = repdata->Status[ssidx & 0x7F].State;
+                     //printf("DATA:Update Status : %d, %d, %d\n", E5MinInt[i][k][ptr].Status.Operation,
+                     //E5MinInt[i][k][ptr].Status.Value, E5MinInt[i][k][ptr].Status.State);
+                  }
+                  else if(repdata->Status[ssidx & 0x7F].Operation == 1 && E5MinInt[i][k][ptr].Status.Operation != 1)
+                  {
+                     abindex = 1;
+                     E5MinInt[i][k][ptr].Status.Operation = repdata->Status[ssidx & 0x7F].Operation;
+                     E5MinInt[i][k][ptr].Status.Value = repdata->Status[ssidx & 0x7F].Value;
+                     E5MinInt[i][k][ptr].Status.State = repdata->Status[ssidx & 0x7F].State;
+                     //printf("DATA:Update Status : %d, %d, %d\n", E5MinInt[i][k][ptr].Status.Operation,
+                     //E5MinInt[i][k][ptr].Status.Value, E5MinInt[i][k][ptr].Status.State);
+                  }
                }
             }
          }
@@ -1145,27 +1257,30 @@ void make_5min_dataN(int	ptr, int ref5ptr)
          }
       }
 
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(k = 0;  k < TransNum[i];  k++)
       {
-         ssidx = P5Min[i][ptr].Trans[ch];
-         if(ssidx & 0x80)
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
          {
-            //if(P5Min[i][ptr].Status.Operation == 0xFF)
+            ssidx = P5MinInt[i][k][ptr].Trans[ch];
+            if(ssidx & 0x80)
             {
-               if(abindex == 0)
+               //if(P5MinInt[i][j][ptr].Status.Operation == 0xFF)
                {
-                  abindex = 1;
-                  P5Min[i][ptr].Status.Operation = repdata->Status[ssidx & 0x7F].Operation;
-                  P5Min[i][ptr].Status.Value = repdata->Status[ssidx & 0x7F].Value;
-                  P5Min[i][ptr].Status.State = repdata->Status[ssidx & 0x7F].State;
-               }
-               else if(repdata->Status[ssidx & 0x7F].Operation == 1 && P5Min[i][ptr].Status.Operation != 1)
-               {
-                  abindex = 1;
-                  P5Min[i][ptr].Status.Operation = repdata->Status[ssidx & 0x7F].Operation;
-                  P5Min[i][ptr].Status.Value = repdata->Status[ssidx & 0x7F].Value;
-                  P5Min[i][ptr].Status.State = repdata->Status[ssidx & 0x7F].State;
+                  if(abindex == 0)
+                  {
+                     abindex = 1;
+                     P5MinInt[i][k][ptr].Status.Operation = repdata->Status[ssidx & 0x7F].Operation;
+                     P5MinInt[i][k][ptr].Status.Value = repdata->Status[ssidx & 0x7F].Value;
+                     P5MinInt[i][k][ptr].Status.State = repdata->Status[ssidx & 0x7F].State;
+                  }
+                  else if(repdata->Status[ssidx & 0x7F].Operation == 1 && P5MinInt[i][k][ptr].Status.Operation != 1)
+                  {
+                     abindex = 1;
+                     P5MinInt[i][k][ptr].Status.Operation = repdata->Status[ssidx & 0x7F].Operation;
+                     P5MinInt[i][k][ptr].Status.Value = repdata->Status[ssidx & 0x7F].Value;
+                     P5MinInt[i][k][ptr].Status.State = repdata->Status[ssidx & 0x7F].State;
+                  }
                }
             }
          }
@@ -1216,8 +1331,14 @@ void make_5min_dataN(int	ptr, int ref5ptr)
          if(strcmp(AdcInfoInt[ch].PFacility[i], F5Min[i][ptr].Info.Facility) == 0)
             abindex = 2;
 
-         if(strcmp(AdcInfoInt[ch].PFacility[i], P5Min[i][ptr].Info.Facility) == 0)
-            abindex = 3;
+         for(k = 0;  k < TransNum[i];  k++)
+         {
+            if(strcmp(AdcInfoInt[ch].PFacility[i], P5MinInt[i][k][ptr].Info.Facility) == 0)
+            {
+               abindex = 3;
+               break;
+            }
+         }
 
          if(abindex == 0)                                                           // 연관되어있는 방지시설이 없으면
          {
@@ -1294,9 +1415,9 @@ void make_5min_dataN(int	ptr, int ref5ptr)
          }
          else if(abindex == 3)
          {
-            if ( P5Min[i][ptr].Status.State == 0 )
+            if ( P5MinInt[i][k][ptr].Status.State == 0 )
             {  // 연관되어있는 방지시설의 자료상태가 정상(0)
-               if ( P5Min[i][ptr].Status.Operation == 1 )
+               if ( P5MinInt[i][k][ptr].Status.Operation == 1 )
                {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
                   repdata->Status[ch].PStatus = 1; // 방지시설정상여부 : 정상(1)
                }
@@ -1315,7 +1436,7 @@ void make_5min_dataN(int	ptr, int ref5ptr)
                {  // 배출시설이 정상 상태가 아닐?
                   repdata->Status[ch].PStatus = 1;	// 방지시설정상여부 :정상(1)
                }
-               else if ( P5Min[i][ptr].Status.Operation == 1 )
+               else if ( P5MinInt[i][k][ptr].Status.Operation == 1 )
                {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
                   repdata->Status[ch].PStatus = 0;	// 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
                }
@@ -1327,151 +1448,160 @@ void make_5min_dataN(int	ptr, int ref5ptr)
          }
       }
 
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(j = 0;  j < eTransNum[i];  j++)
       {
-         if(E5Min[i][ptr].Trans[ch] & 0x80)
-         {
-            abindex = 1;
-            break;
-         }
-      }
-
-      if(abindex == 0)     // 교대에 연관된 채널이 없을때
-      {
-      }
-      else if(E5Min[i][ptr].Status.Operation == 0)    // 배출시설이 미가동이면
-      {
-         E5Min[i][ptr].Status.PStatus = 1;            // 방지시설정상여부 : 정상(1)
-      }
-      else
-      {
-         // 배출시설이 가동이면
          abindex = 0;
-         for(ch = 0;  ch < MAX_CH;  ch++)
+         for(ch = 0;  ch < 4;  ch++)
          {
-            if((AdcInfoInt[ch].Chimney & (1 << i)) == 0)
-               continue;
-
-            if(CData->CHInfo[ch].CType != 4)                                        // 측정항목이 A(대표전류)가 아니면, 패스
-               continue;
-
-            if(strcmp(E5Min[i][ptr].Info.PFacility, AdcInfoInt[ch].Facility) == 0)  // 연관되어있는 방지시설이 있는가를 검색
+            if(E5MinInt[i][j][ptr].Trans[ch] & 0x80)
             {
                abindex = 1;
                break;
             }
          }
 
-         if(strcmp(E5Min[i][ptr].Info.PFacility, F5Min[i][ptr].Info.Facility) == 0)
-            abindex = 2;
-
-         if(strcmp(E5Min[i][ptr].Info.PFacility, P5Min[i][ptr].Info.Facility) == 0)
-            abindex = 3;
-
-         if(abindex == 0)                                                           // 연관되어있는 방지시설이 없으면
+         if(abindex == 0)     // 교대에 연관된 채널이 없을때
          {
-            E5Min[i][ptr].Status.PStatus = 3;                                       // 방지시설정상여부 : 해당없음(3)
-            continue;
          }
-
-   		// 연관되어있는 방지시설이 있으면
-         if(abindex == 1)
+         else if(E5MinInt[i][j][ptr].Status.Operation == 0)    // 배출시설이 미가동이면
          {
-            if ( repdata->Status[ch].State == 0 )
-            {  // 연관되어있는 방지시설의 자료상태가 정상(0)
-               if ( repdata->Status[ch].Operation == 1 )
-               {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
-                  E5Min[i][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
-               }
-               else if ( E5Min[i][ptr].Status.State != 0 )
-               {  // 연관되어있는 방지시설의 가동상태가 미가동중(1) & 배출시설이 정상 상태가 아닐때
-                  E5Min[i][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
-               }
-               else 
-               {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
-                  E5Min[i][ptr].Status.PStatus = 0;   // 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
+            E5MinInt[i][j][ptr].Status.PStatus = 1;            // 방지시설정상여부 : 정상(1)
+         }
+         else
+         {
+            // 배출시설이 가동이면
+            abindex = 0;
+            for(ch = 0;  ch < MAX_CH;  ch++)
+            {
+               if((AdcInfoInt[ch].Chimney & (1 << i)) == 0)
+                  continue;
+
+               if(CData->CHInfo[ch].CType != 4)                                        // 측정항목이 A(대표전류)가 아니면, 패스
+                  continue;
+
+               if(strcmp(E5MinInt[i][j][ptr].Info.PFacility, AdcInfoInt[ch].Facility) == 0)  // 연관되어있는 방지시설이 있는가를 검색
+               {
+                  abindex = 1;
+                  break;
                }
             }
-            else
-            {  // 연관되어있는 방지시설의 자료상태가 비정상(1,2,4,8)
-               if ( E5Min[i][ptr].Status.State != 0 )
-               {  // 배출시설이 정상 상태가 아닐?
-                  E5Min[i][ptr].Status.PStatus = 1;   // 방지시설정상여부 :정상(1)
+
+            if(strcmp(E5MinInt[i][j][ptr].Info.PFacility, F5Min[i][ptr].Info.Facility) == 0)
+               abindex = 2;
+
+            for(k = 0;  k < TransNum[i];  k++)
+            {
+               if(strcmp(E5MinInt[i][j][ptr].Info.PFacility, P5MinInt[i][k][ptr].Info.Facility) == 0)
+               {
+                  abindex = 3;
+                  break;
                }
-               else if ( repdata->Status[ch].Operation == 1 )
-               {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
-                  E5Min[i][ptr].Status.PStatus = 0;   // 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
+            }
+
+            if(abindex == 0)                                                           // 연관되어있는 방지시설이 없으면
+            {
+               E5MinInt[i][j][ptr].Status.PStatus = 3;                                       // 방지시설정상여부 : 해당없음(3)
+               continue;
+            }
+
+      		// 연관되어있는 방지시설이 있으면
+            if(abindex == 1)
+            {
+               if ( repdata->Status[ch].State == 0 )
+               {  // 연관되어있는 방지시설의 자료상태가 정상(0)
+                  if ( repdata->Status[ch].Operation == 1 )
+                  {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
+                     E5MinInt[i][j][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
+                  }
+                  else if ( E5MinInt[i][j][ptr].Status.State != 0 )
+                  {  // 연관되어있는 방지시설의 가동상태가 미가동중(1) & 배출시설이 정상 상태가 아닐때
+                     E5MinInt[i][j][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
+                  }
+                  else 
+                  {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
+                     E5MinInt[i][j][ptr].Status.PStatus = 0;   // 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
+                  }
                }
                else
-               {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
-                  E5Min[i][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
+               {  // 연관되어있는 방지시설의 자료상태가 비정상(1,2,4,8)
+                  if ( E5MinInt[i][j][ptr].Status.State != 0 )
+                  {  // 배출시설이 정상 상태가 아닐?
+                     E5MinInt[i][j][ptr].Status.PStatus = 1;   // 방지시설정상여부 :정상(1)
+                  }
+                  else if ( repdata->Status[ch].Operation == 1 )
+                  {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
+                     E5MinInt[i][j][ptr].Status.PStatus = 0;   // 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
+                  }
+                  else
+                  {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
+                     E5MinInt[i][j][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
+                  }
                }
             }
-         }
-         else if(abindex == 2)
-         {
-            if ( F5Min[i][ptr].Status.State == 0 )
-            {  // 연관되어있는 방지시설의 자료상태가 정상(0)
-               if ( F5Min[i][ptr].Status.Operation == 1 )
-               {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
-                  E5Min[i][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
-               }
-               else if ( E5Min[i][ptr].Status.State != 0 )
-               {  // 연관되어있는 방지시설의 가동상태가 미가동중(1) & 배출시설이 정상 상태가 아닐때
-                  E5Min[i][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
-               }
-               else 
-               {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
-                  E5Min[i][ptr].Status.PStatus = 0;   // 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
-               }
-            }
-            else
-            {  // 연관되어있는 방지시설의 자료상태가 비정상(1,2,4,8)
-               if ( E5Min[i][ptr].Status.State != 0 )
-               {  // 배출시설이 정상 상태가 아닐?
-                  E5Min[i][ptr].Status.PStatus = 1;   // 방지시설정상여부 :정상(1)
-               }
-               else if ( F5Min[i][ptr].Status.Operation == 1 )
-               {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
-                  E5Min[i][ptr].Status.PStatus = 0;   // 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
+            else if(abindex == 2)
+            {
+               if ( F5Min[i][ptr].Status.State == 0 )
+               {  // 연관되어있는 방지시설의 자료상태가 정상(0)
+                  if ( F5Min[i][ptr].Status.Operation == 1 )
+                  {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
+                     E5MinInt[i][j][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
+                  }
+                  else if ( E5MinInt[i][j][ptr].Status.State != 0 )
+                  {  // 연관되어있는 방지시설의 가동상태가 미가동중(1) & 배출시설이 정상 상태가 아닐때
+                     E5MinInt[i][j][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
+                  }
+                  else 
+                  {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
+                     E5MinInt[i][j][ptr].Status.PStatus = 0;   // 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
+                  }
                }
                else
-               {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
-                  E5Min[i][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
+               {  // 연관되어있는 방지시설의 자료상태가 비정상(1,2,4,8)
+                  if ( E5MinInt[i][j][ptr].Status.State != 0 )
+                  {  // 배출시설이 정상 상태가 아닐?
+                     E5MinInt[i][j][ptr].Status.PStatus = 1;   // 방지시설정상여부 :정상(1)
+                  }
+                  else if ( F5Min[i][ptr].Status.Operation == 1 )
+                  {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
+                     E5MinInt[i][j][ptr].Status.PStatus = 0;   // 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
+                  }
+                  else
+                  {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
+                     E5MinInt[i][j][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
+                  }
                }
             }
-         }
-         else if(abindex == 3)
-         {
-            if ( P5Min[i][ptr].Status.State == 0 )
-            {  // 연관되어있는 방지시설의 자료상태가 정상(0)
-               if ( P5Min[i][ptr].Status.Operation == 1 )
-               {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
-                  E5Min[i][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
-               }
-               else if ( E5Min[i][ptr].Status.State != 0 )
-               {  // 연관되어있는 방지시설의 가동상태가 미가동중(1) & 배출시설이 정상 상태가 아닐때
-                  E5Min[i][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
-               }
-               else 
-               {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
-                  E5Min[i][ptr].Status.PStatus = 0;   // 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
-               }
-            }
-            else
-            {  // 연관되어있는 방지시설의 자료상태가 비정상(1,2,4,8)
-               if ( E5Min[i][ptr].Status.State != 0 )
-               {  // 배출시설이 정상 상태가 아닐?
-                  E5Min[i][ptr].Status.PStatus = 1;   // 방지시설정상여부 :정상(1)
-               }
-               else if ( P5Min[i][ptr].Status.Operation == 1 )
-               {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
-                  E5Min[i][ptr].Status.PStatus = 0;   // 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
+            else if(abindex == 3)
+            {
+               if ( P5MinInt[i][k][ptr].Status.State == 0 )
+               {  // 연관되어있는 방지시설의 자료상태가 정상(0)
+                  if ( P5MinInt[i][k][ptr].Status.Operation == 1 )
+                  {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
+                     E5MinInt[i][j][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
+                  }
+                  else if ( E5MinInt[i][j][ptr].Status.State != 0 )
+                  {  // 연관되어있는 방지시설의 가동상태가 미가동중(1) & 배출시설이 정상 상태가 아닐때
+                     E5MinInt[i][j][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
+                  }
+                  else 
+                  {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
+                     E5MinInt[i][j][ptr].Status.PStatus = 0;   // 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
+                  }
                }
                else
-               {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
-                  E5Min[i][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
+               {  // 연관되어있는 방지시설의 자료상태가 비정상(1,2,4,8)
+                  if ( E5MinInt[i][j][ptr].Status.State != 0 )
+                  {  // 배출시설이 정상 상태가 아닐?
+                     E5MinInt[i][j][ptr].Status.PStatus = 1;   // 방지시설정상여부 :정상(1)
+                  }
+                  else if ( P5MinInt[i][k][ptr].Status.Operation == 1 )
+                  {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
+                     E5MinInt[i][j][ptr].Status.PStatus = 0;   // 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
+                  }
+                  else
+                  {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
+                     E5MinInt[i][j][ptr].Status.PStatus = 1;   // 방지시설정상여부 : 정상(1)
+                  }
                }
             }
          }
@@ -1489,17 +1619,20 @@ void make_5min_dataN(int	ptr, int ref5ptr)
       if(abindex == 1)                       // 교대에 연관된 채널이 없을때
          F5Min[i][ptr].Status.PStatus = 3;   // 방지시설정상여부 : 해당없음(3)
 
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(k = 0;  k < TransNum[i];  k++)
       {
-         if(P5Min[i][ptr].Trans[ch] & 0x80)
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
          {
-            abindex = 1;
-            break;
+            if(P5MinInt[i][k][ptr].Trans[ch] & 0x80)
+            {
+               abindex = 1;
+               break;
+            }
          }
+         if(abindex == 1)                       // 교대에 연관된 채널이 없을때
+            P5MinInt[i][k][ptr].Status.PStatus = 3;   // 방지시설정상여부 : 해당없음(3)
       }
-      if(abindex == 1)                       // 교대에 연관된 채널이 없을때
-         P5Min[i][ptr].Status.PStatus = 3;   // 방지시설정상여부 : 해당없음(3)
 
       // ------------------------------------------------------------------------------------------------------------
       // 배출시설가동유예시간 및 방지시설중지유예시간을 세팅
@@ -1540,10 +1673,13 @@ void make_5min_dataN(int	ptr, int ref5ptr)
                   if(strcmp(AdcInfoInt[ch].PFacility[i], F5Min[i][ptr].Info.Facility) == 0)
                      abindex = 1;
                }
-               if(P5Min[i][ptr].Info.Type[1] == 'A')
+               for(k = 0;  k < TransNum[i];  k++)
                {
-                  if(strcmp(AdcInfoInt[ch].PFacility[i], P5Min[i][ptr].Info.Facility) == 0)
-                     abindex = 1;
+                  if(P5MinInt[i][k][ptr].Info.Type[1] == 'A')
+                  {
+                     if(strcmp(AdcInfoInt[ch].PFacility[i], P5MinInt[i][k][ptr].Info.Facility) == 0)
+                        abindex = 1;
+                  }
                }
 
                if(abindex == 1)
@@ -1582,12 +1718,15 @@ void make_5min_dataN(int	ptr, int ref5ptr)
       				printf("DATA:STOP[%d]...On ==> Off, ref5ptr = %d\n", j, ref5ptr);
                }
 
-               if(E5Min[i][ptr].Info.Type[1] == 'A')
+               for(k = 0;  k < eTransNum[i];  k++)
                {
-                  if(strcmp(AdcInfoInt[ch].Facility, E5Min[i][ptr].Info.PFacility) == 0)
+                  if(E5MinInt[i][k][ptr].Info.Type[1] == 'A')
                   {
-                     TEonoff[i] = ref5ptr;
-                     printf("DATA:TR-STOP[%d]...On ==> Off, ref5ptr = %d\n", i, ref5ptr);
+                     if(strcmp(AdcInfoInt[ch].Facility, E5MinInt[i][k][ptr].Info.PFacility) == 0)
+                     {
+                        TPonoffInt[i][k] = ref5ptr;
+                        printf("DATA:TR-STOP[%d]...On ==> Off, ref5ptr = %d\n", i, ref5ptr);
+                     }
                   }
                }
    			}
@@ -1596,53 +1735,59 @@ void make_5min_dataN(int	ptr, int ref5ptr)
          //-------------------------------------------------------------------------------------------------------------
       }
 
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(j = 0;  j < eTransNum[i];  j++)
       {
-         if(E5Min[i][ptr].Trans[ch] & 0x80)
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
          {
-            abindex = 1;
-            break;
-         }
-      }
-      if(abindex == 1)
-      {
-         TEErunCurr[i] = E5Min[i][ptr].Status.Operation; // 0:미가동, 1:가동
-         TEPrunCurr[i] = E5Min[i][ptr].Status.Operation; // 0:미가동, 1:가동
-
-         if ( TEErunCurr[ch] == 1 )
-         {
-            if ( TEErunPrvs[ch] == 0 )
-            {  // 가동이 시작되었음
-               abindex = 0;
-               for(ch = 0;  ch < MAX_CH;  ch++)
-               {
-                  if((AdcInfoInt[ch].Chimney & (1 << i)) == 0)
-                     continue;
-
-                  if(CData->CHInfo[ch].CType != 4)                                        // 측정항목이 A(대표전류)가 아니면, 패스
-                     continue;
-               
-                  if(strcmp(E5Min[i][ptr].Info.PFacility, AdcInfoInt[ch].Facility) == 0)  // 연관되어있는 방지시설이 있는가를 검색
-                  {
-                     abindex = 1;
-                     break;
-                  }
-               }
-               if(strcmp(E5Min[i][ptr].Info.PFacility, F5Min[i][ptr].Info.Facility) == 0)
-                  abindex = 1;
-               
-               if(strcmp(E5Min[i][ptr].Info.PFacility, P5Min[i][ptr].Info.Facility) == 0)
-                  abindex = 1;
-
-               if(abindex == 1)
-               {
-   				   TEoffon[i] = ref5ptr;
-   				   printf("DATA:TRANS-START[%d]...Off ==> On, ref5ptr = %d\n", i, ref5ptr);
-               }
+            if(E5MinInt[i][j][ptr].Trans[ch] & 0x80)
+            {
+               abindex = 1;
+               break;
             }
          }
-         TEErunPrvs[i] = TEErunCurr[i];
+         if(abindex == 1)
+         {
+            TEErunCurrInt[i][j] = E5MinInt[i][j][ptr].Status.Operation; // 0:미가동, 1:가동
+            TEPrunCurr[i] = E5MinInt[i][j][ptr].Status.Operation; // 0:미가동, 1:가동
+
+            if ( TEErunCurrInt[i][j] == 1 )
+            {
+               if ( TEErunPrvsInt[i][j] == 0 )
+               {  // 가동이 시작되었음
+                  abindex = 0;
+                  for(ch = 0;  ch < MAX_CH;  ch++)
+                  {
+                     if((AdcInfoInt[ch].Chimney & (1 << i)) == 0)
+                        continue;
+
+                     if(CData->CHInfo[ch].CType != 4)                                        // 측정항목이 A(대표전류)가 아니면, 패스
+                        continue;
+                  
+                     if(strcmp(E5MinInt[i][j][ptr].Info.PFacility, AdcInfoInt[ch].Facility) == 0)  // 연관되어있는 방지시설이 있는가를 검색
+                     {
+                        abindex = 1;
+                        break;
+                     }
+                  }
+                  if(strcmp(E5MinInt[i][j][ptr].Info.PFacility, F5Min[i][ptr].Info.Facility) == 0)
+                     abindex = 1;
+                  
+                  for(k = 0;  k < TransNum[i];  k++)
+                  {
+                     if(strcmp(E5MinInt[i][j][ptr].Info.PFacility, P5MinInt[i][k][ptr].Info.Facility) == 0)
+                        abindex = 1;
+                  }
+
+                  if(abindex == 1)
+                  {
+      				   TEoffonInt[i][j] = ref5ptr;
+      				   printf("DATA:TRANS-START[%d]...Off ==> On, ref5ptr = %d\n", i, ref5ptr);
+                  }
+               }
+            }
+            TEErunPrvsInt[i][j] = TEErunCurrInt[i][j];
+         }
       }
       //-------------------------------------------------------------------------------------------------------------
 
@@ -1684,12 +1829,15 @@ void make_5min_dataN(int	ptr, int ref5ptr)
       				CData->Ponoff[ch] = ref5ptr;
       				printf("DATA:STOP[%d]...On ==> Off, ref5ptr = %d\n", i, ref5ptr);
                }
-               if(E5Min[i][ptr].Info.Type[1] == 'A')
+               for(j = 0;  j < eTransNum[i];  j++)
                {
-                  if(strcmp(E5Min[i][ptr].Info.PFacility, F5Min[i][ptr].Info.Facility) == 0)
+                  if(E5MinInt[i][j][ptr].Info.Type[1] == 'A')
                   {
-                     TEonoff[i] = ref5ptr;
-                     printf("DATA:TR-STOP[%d]...On ==> Off, ref5ptr = %d\n", i, ref5ptr);
+                     if(strcmp(E5MinInt[i][j][ptr].Info.PFacility, F5Min[i][ptr].Info.Facility) == 0)
+                     {
+                        TPonoffInt[i][j] = ref5ptr;
+                        printf("DATA:TR-STOP[%d][%d]...On ==> Off, ref5ptr = %d\n", i, j, ref5ptr);
+                     }
                   }
                }
    			}
@@ -1697,56 +1845,66 @@ void make_5min_dataN(int	ptr, int ref5ptr)
    		TFPrunPrvs[i] = TFPrunCurr[i];
       }
       //-------------------------------------------------------------------------------------------------------------
-
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(k = 0;  k < TransNum[i];  k++)
       {
-         if(P5Min[i][ptr].Trans[ch] & 0x80)
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
          {
-            abindex = 1;
-            break;
+            if(P5MinInt[i][k][ptr].Trans[ch] & 0x80)
+            {
+               abindex = 1;
+               break;
+            }
          }
-      }
-      if(abindex == 1)
-      {
-         TPErunCurr[i] = P5Min[i][ptr].Status.Operation; // 0:미가동, 1:가동
-         TPPrunCurr[i] = P5Min[i][ptr].Status.Operation; // 0:미가동, 1:가동
-      
-         if ( TPPrunCurr[i] == 0 )
+         if(abindex == 1)
          {
-            if ( TPPrunPrvs[i] == 1 )
-            {  // 가동이 중단되었음
-               abindex = 0;
-               for(ch = 0;  ch < MAX_CH;  ch++)
-               {
-                  if((AdcInfoInt[ch].Chimney & (1 << i)) == 0)
-                     continue;
+            TPErunCurr[i] = P5MinInt[i][k][ptr].Status.Operation; // 0:미가동, 1:가동
+            TPPrunCurrInt[i][k] = P5MinInt[i][k][ptr].Status.Operation; // 0:미가동, 1:가동
+         
+            if ( TPPrunCurrInt[i][k] == 0 )
+            {
+               if ( TPPrunPrvsInt[i][k] == 1 )
+               {  // 가동이 중단되었음
+                  abindex = 0;
+                  for(ch = 0;  ch < MAX_CH;  ch++)
+                  {
+                     if((AdcInfoInt[ch].Chimney & (1 << i)) == 0)
+                        continue;
 
-                  if(CData->CHInfo[ch].CType != 4)                                           // 측정항목이 A(대표전류)가 아니면
-                     continue;
-      
-                  if(strcmp(AdcInfoInt[ch].PFacility[i], P5Min[i][ptr].Info.Facility) == 0)  // 연관되어있는 방지시설이 있는가를 검색
-                  {
-                     abindex = 1;
-                     break;
+                     if(CData->CHInfo[ch].CType != 4)                                           // 측정항목이 A(대표전류)가 아니면
+                        continue;
+         
+                     if(strcmp(AdcInfoInt[ch].PFacility[i], P5MinInt[i][k][ptr].Info.Facility) == 0)  // 연관되어있는 방지시설이 있는가를 검색
+                     {
+                        abindex = 1;
+                        break;
+                     }
                   }
-               }
-               if(abindex == 1)
-               {
-                  Ponoff[ch] = ref5ptr;
-                  printf("DATA:STOP[%d]...On ==> Off, ref5ptr = %d\n", i, ref5ptr);
-               }
-               if(E5Min[i][ptr].Info.Type[1] == 'A')
-               {
-                  if(strcmp(E5Min[i][ptr].Info.PFacility, P5Min[i][ptr].Info.Facility) == 0)
+                  if(abindex == 1)
                   {
-                     TEonoff[i] = ref5ptr;
-                     printf("DATA:TR-STOP[%d]...On ==> Off, ref5ptr = %d\n", i, ref5ptr);
+                     Ponoff[ch] = ref5ptr;
+                     printf("DATA:STOP[%d]...On ==> Off, ref5ptr = %d\n", i, ref5ptr);
+                  }
+                  for(j = 0;  j < eTransNum[i];  j++)
+                  {
+                     if(E5MinInt[i][j][ptr].Info.Type[1] == 'A')
+                     {
+                        abindex = 0;
+                        if(strcmp(E5MinInt[i][j][ptr].Info.PFacility, P5MinInt[i][k][ptr].Info.Facility) == 0)
+                        {
+                           abindex = 1;
+                        }
+                        if(abindex == 1)
+                        {
+                           TPonoffInt[i][j] = ref5ptr;
+                           printf("DATA:TR-STOP[%d]...On ==> Off, ref5ptr = %d\n", i, ref5ptr);
+                        }
+                     }
                   }
                }
             }
+            TPPrunPrvsInt[i][k] = TPPrunCurrInt[i][k];
          }
-         TPPrunPrvs[i] = TPPrunCurr[i];
       }
       //-------------------------------------------------------------------------------------------------------------
    
@@ -1804,36 +1962,38 @@ void make_5min_dataN(int	ptr, int ref5ptr)
 
       // ----------------------------------------------------------------------------------------------------------
       //if(repdata->Status[ch].PStatus == 0)            // 방지시설정상여부 : 비정상(0)
-      //{
-         if ( TEonoff[i] != 288 )
+      for(j = 0;  j < eTransNum[i];  j++)
+      {
+         if ( TPonoffInt[i][j] != 288 )
          {	// 방지시설 중지시작위치가 있음
             for ( ch = 0;  ch < stopcnt[i];  ch++ )
             {
-               abcntr = (TEonoff[i] + ch);
+               abcntr = (TPonoffInt[i][j] + ch);
                if ( abcntr > 287 ) abcntr -= 287;
                if ( abcntr == ref5ptr)
                {
-                  E5Min[i][ptr].Status.PStatus = 8;   // 방지시설정상여부 : 비정상(0) ==> 비정상유예(8) 변환
+                  E5MinInt[i][j][ptr].Status.PStatus = 8;   // 방지시설정상여부 : 비정상(0) ==> 비정상유예(8) 변환
                }
             }
          }
-      //}
+      }
       // ----------------------------------------------------------------------------------------------------------
       //if(repdata->Status[ch].PStatus == 0)            // 방지시설정상여부 : 비정상(0)
-      //{
-         if ( TEoffon[i] != 288 )
+      for(j = 0;  j < eTransNum[i];  j++)
+      {
+         if ( TEoffonInt[i][j] != 288 )
          {	// 배출시설 가동시작위치가 있음
             for (ch = 0;  ch < startcnt[i];  ch++ )
             {
-               ncntr = (TEoffon[i] + ch);
+               ncntr = (TEoffonInt[i][j] + ch);
                if ( ncntr > 287 ) ncntr -= 287;
                if ( ncntr == ref5ptr)
                {
-                  E5Min[i][ptr].Status.PStatus = 9;   // 방지시설정상여부 : 비정상(0) ==> 비정상유예(9) 변환
+                  E5MinInt[i][j][ptr].Status.PStatus = 9;   // 방지시설정상여부 : 비정상(0) ==> 비정상유예(9) 변환
                }
             }
          }
-      //}
+      }
       // ----------------------------------------------------------------------------------------------------------
    }
 }
@@ -2426,7 +2586,7 @@ void make_5min_data(int	ptr, int ref5ptr)
             {
                if(strcmp(AdcInfo[ch].Facility, E5Min[ssidx][ptr].Info.PFacility) == 0)
                {
-                  TEonoff[ssidx] = ref5ptr;
+                  TPonoff[ssidx] = ref5ptr;
                   printf("DATA:TR-STOP[%d]...On ==> Off, ref5ptr = %d\n", ssidx, ref5ptr);
                }
             }
@@ -2527,7 +2687,7 @@ void make_5min_data(int	ptr, int ref5ptr)
                {
                   if(strcmp(E5Min[i][ptr].Info.PFacility, F5Min[i][ptr].Info.Facility) == 0)
                   {
-                     TEonoff[i] = ref5ptr;
+                     TPonoff[i] = ref5ptr;
                      printf("DATA:TR-STOP[%d]...On ==> Off, ref5ptr = %d\n", i, ref5ptr);
                   }
                }
@@ -2576,7 +2736,7 @@ void make_5min_data(int	ptr, int ref5ptr)
                {
                   if(strcmp(E5Min[i][ptr].Info.PFacility, P5Min[i][ptr].Info.Facility) == 0)
                   {
-                     TEonoff[i] = ref5ptr;
+                     TPonoff[i] = ref5ptr;
                      printf("DATA:TR-STOP[%d]...On ==> Off, ref5ptr = %d\n", i, ref5ptr);
                   }
                }
@@ -2654,313 +2814,6 @@ void make_5min_data(int	ptr, int ref5ptr)
       // ----------------------------------------------------------------------------------------------------------
       //if(repdata->Status[ch].PStatus == 0)			// 방지시설정상여부 : 비정상(0)
       //{
-         if ( TEonoff[i] != 288 )
-         {	// 방지시설 중지시작위치가 있음
-            for ( ch = 0;  ch < stopcnt[i];  ch++ )
-            {
-               abcntr = (TEonoff[i] + ch);
-               if ( abcntr > 287 ) abcntr -= 287;
-               if ( abcntr == ref5ptr)
-               {
-                  E5Min[i][ptr].Status.PStatus = 8;   // 방지시설정상여부 : 비정상(0) ==> 비정상유예(8) 변환
-               }
-            }
-         }
-      //}
-      // ----------------------------------------------------------------------------------------------------------
-      //if(repdata->Status[ch].PStatus == 0)    // 방지시설정상여부 : 비정상(0)
-      //{
-         if ( TEoffon[i] != 288 )
-         {	// 배출시설 가동시작위치가 있음
-            for (ch = 0;  ch < startcnt[i];  ch++ )
-            {
-               ncntr = (TEoffon[i] + ch);
-               if ( ncntr > 287 ) ncntr -= 287;
-               if ( ncntr == ref5ptr)
-               {
-                  E5Min[i][ptr].Status.PStatus = 9;   // 방지시설정상여부 : 비정상(0) ==> 비정상유예(9) 변환
-               }
-            }
-         }
-      //}
-      // ----------------------------------------------------------------------------------------------------------
-	}
-	// ------------------------------------------------------------------------------------------------------------
-}
-
-#if 0
-void make_5min_Tdata(int	ptr, int ref5ptr)
-{
-   int         i, ch, ssidx;
-   REPORTData  *repdata;
-   int         ncntr, abcntr, nsum, tsum, avg, abindex;
-
-   repdata = &Rep5Min[ptr];
-   for(i = 0;  i < MAX_SS;  i++)
-   {
-      if(strcmp(tempSmoke[i], "null") == 0)
-         continue;
-
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
-      {
-         ssidx = E5Min[i][ptr].Trans[ch];
-         if(ssidx & 0x80)
-         {
-            if(E5Min[i][ptr].Status.Operation == 0xFF)
-            {
-               if(abindex == 0 || repdata->Status[ssidx & 0x7F].Operation == 1)
-               {
-                  abindex = 1;
-                  E5Min[i][ptr].Status.Operation = repdata->Status[ssidx & 0x7F].Operation;
-                  E5Min[i][ptr].Status.Value = repdata->Status[ssidx & 0x7F].Value;
-                  E5Min[i][ptr].Status.State = repdata->Status[ssidx & 0x7F].State;
-   				   printf("DATA:Update Status : %d, %d, %d\n", E5Min[i][ptr].Status.Operation,
-                         E5Min[i][ptr].Status.Value, E5Min[i][ptr].Status.State);
-               }
-            }
-         }
-      }
-
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
-      {
-         ssidx = F5Min[i][ptr].Trans[ch];
-         if(ssidx & 0x80)
-         {
-            if(F5Min[i][ptr].Status.Operation == 0xFF)
-            {
-               if(abindex == 0 || repdata->Status[ssidx & 0x7F].Operation == 1)
-               {
-                  abindex = 1;
-                  F5Min[i][ptr].Status.Operation = repdata->Status[ssidx & 0x7F].Operation;
-                  F5Min[i][ptr].Status.Value = repdata->Status[ssidx & 0x7F].Value;
-                  F5Min[i][ptr].Status.State = repdata->Status[ssidx & 0x7F].State;
-               }
-            }
-         }
-      }
-
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
-      {
-         ssidx = P5Min[i][ptr].Trans[ch];
-         if(ssidx & 0x80)
-         {
-            if(P5Min[i][ptr].Status.Operation == 0xFF)
-            {
-               if(abindex == 0 || repdata->Status[ssidx & 0x7F].Operation == 1)
-               {
-                  abindex = 1;
-                  P5Min[i][ptr].Status.Operation = repdata->Status[ssidx & 0x7F].Operation;
-                  P5Min[i][ptr].Status.Value = repdata->Status[ssidx & 0x7F].Value;
-                  P5Min[i][ptr].Status.State = repdata->Status[ssidx & 0x7F].State;
-               }
-            }
-         }
-      }
-   }
-
-   for(i = 0;  i < MAX_SS;  i++)
-   {
-      if(strcmp(tempSmoke[i], "null") == 0)
-         continue;
-
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
-      {
-         if(E5Min[i][ptr].Trans[ch] & 0x80)
-         {
-            abindex = 1;
-            break;
-         }
-      }
-
-      if(abindex == 0)     // 교대에 연관된 채널이 없을때
-         continue;
-
-      if(E5Min[i][ptr].Status.Operation == 0)																														// 배출시설이 미가동이면
-      {
-         E5Min[i][ptr].Status.PStatus = 1;																																// 방지시설정상여부 : 정상(1)
-         continue;
-      }
-
-      // ------------------------------------------------------------------------------------------------  배출시설이 가동이면
-      abindex = 0;
-      for(ch = FirstCH[ssidx];  ch < LastCH[ssidx];  ch++)
-      {
-         if(CHInfo[ch].CType != 4)     // 측정항목이 A(대표전류)가 아니면, 패스
-            continue;
-
-         if(strcmp(AdcInfo[ch].PFacility, E5Min[i][ptr].Info.Facility) == 0)  // 연관되어있는 방지시설이 있는가를 검색
-         {
-            abindex = 1;
-            break;
-         }
-      }
-
-      if(strcmp(F5Min[i][ptr].Info.PFacility, E5Min[i][ptr].Info.Facility) == 0)
-         abindex = 1;
-
-      if(strcmp(P5Min[i][ptr].Info.PFacility, E5Min[i][ptr].Info.Facility) == 0)
-         abindex = 1;
-
-      if(abindex == 0)                                                        // 연관되어있는 방지시설이 없으면
-      {
-         E5Min[i][ptr].Status.PStatus = 3;                                     // 방지시설정상여부 : 해당없음(3)
-         continue;
-      }
-
-		// ----------------------------------------------------------------------------  연관되어있는 방지시설이 있으면
-      if ( E5Min[i][ptr].Status.State == 0 )
-      {  // 연관되어있는 방지시설의 자료상태가 정상(0)
-         if ( E5Min[i][ptr].Status.Operation == 1 )
-         {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
-            E5Min[i][ptr].Status.PStatus = 1;	// 방지시설정상여부 : 정상(1)
-         }
-         else if ( E5Min[i][ptr].Status.State != 0 )
-         {  // 연관되어있는 방지시설의 가동상태가 미가동중(1) & 배출시설이 정상 상태가 아닐때
-            E5Min[i][ptr].Status.PStatus = 1;	// 방지시설정상여부 : 정상(1)
-         }
-         else 
-         {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
-            E5Min[i][ptr].Status.PStatus = 0;	// 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
-         }
-      }
-      else
-      {  // 연관되어있는 방지시설의 자료상태가 비정상(1,2,4,8)
-         if ( E5Min[i][ptr].Status.State != 0 )
-         {  // 배출시설이 정상 상태가 아닐?
-            E5Min[i][ptr].Status.PStatus = 1;	// 방지시설정상여부 :정상(1)
-         }
-         else if ( E5Min[i][ptr].Status.Operation == 1 )
-         {  // 연관되어있는 방지시설의 가동상태가 가동중(1)
-            E5Min[i][ptr].Status.PStatus = 0;	// 방지시설정상여부 : 비정상(0) 또는 비정상유예(8,9)
-         }
-         else
-         {  // 연관되어있는 방지시설의 가동상태가 미가동중(1)
-            E5Min[i][ptr].Status.PStatus = 1;	// 방지시설정상여부 : 정상(1)
-         }
-      }
-   }
-
-   for(i = 0;  i < MAX_SS;  i++)
-   {
-      if(strcmp(tempSmoke[i], "null") == 0)
-         continue;
-
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
-      {
-         if(F5Min[i][ptr].Trans[ch] & 0x80)
-         {
-            abindex = 1;
-            break;
-         }
-      }
-
-      if(abindex == 1)     // 교대에 연관된 채널이 없을때
-         F5Min[i][ptr].Status.PStatus = 3;   // 방지시설정상여부 : 해당없음(3)
-
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
-      {
-         if(P5Min[i][ptr].Trans[ch] & 0x80)
-         {
-            abindex = 1;
-            break;
-         }
-      }
-      
-      if(abindex == 1)     // 교대에 연관된 채널이 없을때
-         P5Min[i][ptr].Status.PStatus = 3;   // 방지시설정상여부 : 해당없음(3)
-   }
-
-   // ------------------------------------------------------------------------------------------------------------
-   // 배출시설가동유예시간 및 방지시설중지유예시간을 세팅
-   // ------------------------------------------------------------------------------------------------------------
-   for(i = 0;  i < MAX_SS;  i++)
-   {
-      if(strcmp(tempSmoke[i], "null") == 0)
-         continue;
-
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
-      {
-         if(E5Min[i][ptr].Trans[ch] & 0x80)
-         {
-            abindex = 1;
-            break;
-         }
-      }
-
-      if(abindex == 1)
-      {
-         TEErunCurr[i] = E5Min[i][ptr].Status.Operation; // 0:미가동, 1:가동
-         TEPrunCurr[i] = E5Min[i][ptr].Status.Operation; // 0:미가동, 1:가동
-
-         abindex = 0;
-         for(ch = FirstCH[i];  ch < LastCH[i];  ch++)
-         {
-            if(CHInfo[ch].CType != 4)     // 측정항목이 A(대표전류)가 아니면, 패스
-               continue;
-         
-            if(strcmp(AdcInfo[ch].PFacility, E5Min[i][ptr].Info.Facility) == 0)  // 연관되어있는 방지시설이 있는가를 검색
-            {
-               abindex = 1;
-               break;
-            }
-         }
-         
-         if(strcmp(F5Min[i][ptr].Info.PFacility, E5Min[i][ptr].Info.Facility) == 0)
-            abindex = 1;
-         
-         if(strcmp(P5Min[i][ptr].Info.PFacility, E5Min[i][ptr].Info.Facility) == 0)
-            abindex = 1;
-
-   		//-----------------------------------------------------------------------------------------------------------
-   		if ( TEErunCurr[i] == 1 )
-   		{
-   			if ( TEErunPrvs[i] == 0 )
-   			{	// 가동이 시작되었음
-               if(abindex == 1)
-               {
-   				   TEoffon[i] = ref5ptr;
-   				   printf("DATA:TRANS-START[%d]...Off ==> On, ref5ptr = %d\n", i, ref5ptr);
-               }
-   			}
-   		}
-   		TEErunPrvs[i] = TEErunCurr[i];
-
-   		//-----------------------------------------------------------------------------------------------------------
-   		if ( TEPrunCurr[i] == 0 )
-   		{
-   			if ( TEPrunPrvs[i] == 1 )
-   			{	// 가동이 중단되었음
-               if(abindex == 1)
-               {
-                  TPonoff[i] = ref5ptr;
-                  printf("DATA:TRANS-STOP[%d]...On ==> Off, ref5ptr = %d\n", i, ref5ptr);
-               }
-   			}
-   		}
-         TEPrunPrvs[i] = TEPrunCurr[i];
-      }
-   //-------------------------------------------------------------------------------------------------------------
-   }
-   // ------------------------------------------------------------------------------------------------------------
-
-	// ------------------------------------------------------------------------------------------------------------
-	// 배출가동유예시간 및 방지중지유예시간을 감안하여 비정상(0) ==> 비정상유예(8,9) 변경
-	// ------------------------------------------------------------------------------------------------------------
-   for(i = 0;  i < MAX_SS;  i++)
-   {
-      if(strcmp(tempSmoke[i], "null") == 0)
-         continue;
-
-      // ----------------------------------------------------------------------------------------------------------
-      //if(repdata->Status[ch].PStatus == 0)			// 방지시설정상여부 : 비정상(0)
-      //{
          if ( TPonoff[i] != 288 )
          {	// 방지시설 중지시작위치가 있음
             for ( ch = 0;  ch < stopcnt[i];  ch++ )
@@ -2994,17 +2847,17 @@ void make_5min_Tdata(int	ptr, int ref5ptr)
 	}
 	// ------------------------------------------------------------------------------------------------------------
 }
-#endif
 
 //----------------------------------------------------------------------------------------------
 // 30분자료 생성 (5분자료 6개 생성후)
 //----------------------------------------------------------------------------------------------
 void make_30min_dataN(void)
 {
-  int          i, j, ch, ssidx;
-  REPORTData   *repdata;
-  ChimneyData  *CData;
-  int          ncntr, abcntr, nsum, tsum, avg, abindex;
+   int         i, j, k, ch, ssidx;
+   REPORTData  *repdata;
+   ChimneyData *CData;
+   int         ncntr, abcntr, nsum, tsum, avg, abindex;
+   char        efaci[MAX_TRANS][10], faci[MAX_TRANS][10];
   
    for(i = 0;  i < MAX_SS;  i++)
    {
@@ -3014,16 +2867,24 @@ void make_30min_dataN(void)
       CData = &ChimData[i];
       repdata = &CData->Rep30Min;
 
-      memset(&E30Min[i], 0x00, sizeof(TRANSData)); 
+      for(k = 0;  k < MAX_TRANS;  k++)
+         memset(&E30MinInt[i][k], 0x00, sizeof(TRANSData)); 
       memset(&F30Min[i], 0x00, sizeof(TRANSData)); 
-      memset(&P30Min[i], 0x00, sizeof(TRANSData)); 
+      for(k = 0;  k < MAX_TRANS;  k++)
+         memset(&P30MinInt[i][k], 0x00, sizeof(TRANSData)); 
 
-      strncpy(E30Min[i].Status.FacCode,  "     ", 5);
-      strncpy(E30Min[i].Status.PFacCode, "     ", 5);
+      for(k = 0;  k < MAX_TRANS;  k++)
+      {
+         strncpy(E30MinInt[i][k].Status.FacCode,  "     ", 5);
+         strncpy(E30MinInt[i][k].Status.PFacCode, "     ", 5);
+      }
       strncpy(F30Min[i].Status.FacCode,  "     ", 5);
       strncpy(F30Min[i].Status.PFacCode, "     ", 5);
-      strncpy(P30Min[i].Status.FacCode,  "     ", 5);
-      strncpy(P30Min[i].Status.PFacCode, "     ", 5);
+      for(k = 0;  k < MAX_TRANS;  k++)
+      {
+         strncpy(P30MinInt[i][k].Status.FacCode,  "     ", 5);
+         strncpy(P30MinInt[i][k].Status.PFacCode, "     ", 5);
+      }
       //E30Min[i].Status.State     = 0;
       //E30Min[i].Status.Operation = 0;
       //E30Min[i].Status.Value     = 0;
@@ -3034,6 +2895,15 @@ void make_30min_dataN(void)
       //P30Min[i].Status.Operation = 0;
       //P30Min[i].Status.Value     = 0;
 
+      eTransNum[i] = 0;
+      TransNum[i] = 0;
+      for(j = 0;  j < MAX_TRANS;  j++)
+      {
+         memset(efaci[i], 0x00, 10);
+         strcpy(efaci[i], "\"null\"");
+         memset(faci[i], 0x00, 10);
+         strcpy(faci[i], "\"null\"");
+      }
       for(ch = 0;  ch < MAX_CH;  ch++)
       {
          if((AdcInfoInt[ch].Chimney & (1 << i)) == 0)
@@ -3045,38 +2915,69 @@ void make_30min_dataN(void)
          else if(AdcInfoInt[ch].Type[1] == 'f') ssidx = 3;
          else                                   continue;
 
-         if(AdcInfoInt[ch].Facility[1] == 'E')        E30Min[i].Trans[ssidx] = ch | 0x80;
-         else if(AdcInfoInt[ch].Facility[1] == 'F')   F30Min[i].Trans[ssidx] = ch | 0x80;
-         else if(AdcInfoInt[ch].Facility[1] == 'P')   P30Min[i].Trans[ssidx] = ch | 0x80;
-      }
-
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
-      {
-         ssidx = E30Min[i].Trans[ch];
-         if(ssidx & 0x80)
+         if(AdcInfoInt[ch].Facility[1] == 'E')
          {
-            if(abindex == 0)
+            for(k = 0;  k < eTransNum[i];  k++)
             {
-               if(strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"\"") != 0 &&
-                  strcmp(AdcInfoInt[ssidx & 0x7F].PFacility[i], "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].PFacility[i], "\"\"") != 0)
-               {
-                  abindex = 1;
-                  memcpy(&E30Min[i].Info, &AdcInfo[ssidx & 0x7F], sizeof(ADC_Info));
-                  E30Min[i].Info.Type[1] = 'A';
-                  strcpy(E30Min[i].Info.PFacility, AdcInfoInt[ssidx & 0x7F].PFacility[i]);
-
-                  strncpy(E30Min[i].Status.FacCode, &AdcInfoInt[ssidx & 0x7F].Facility[1], 5);
-                  strncpy(E30Min[i].Status.PFacCode, &AdcInfoInt[ssidx & 0x7F].PFacility[i][1], 5);
-               }
-               else
-                  E30Min[i].Trans[ch] = 0x00;
+               if(strcmp(AdcInfoInt[ch].Facility, efaci[k]) == 0)
+                  break;
             }
+            if(k < eTransNum[i])
+               E30MinInt[i][k].Trans[ssidx] = ch | 0x80;
             else
             {
-               if(strncmp(&AdcInfoInt[ssidx & 0x7F].Facility[1], E30Min[i].Status.FacCode, 5) != 0 ||
-                  strncmp(&AdcInfoInt[ssidx & 0x7F].PFacility[i][1], E30Min[i].Status.PFacCode, 5) != 0)
-                  E30Min[i].Trans[ch] = 0x00;
+               strcpy(efaci[eTransNum[i]], AdcInfoInt[ch].Facility);
+               eTransNum[i]++;
+            }
+         }
+         else if(AdcInfoInt[ch].Facility[1] == 'P')
+         {
+            for(k = 0;  k < TransNum[i];  k++)
+            {
+               if(strcmp(AdcInfoInt[ch].Facility, faci[k]) == 0)
+                  break;
+            }
+            if(k < TransNum[i])
+               P30MinInt[i][k].Trans[ssidx] = ch | 0x80;
+            else
+            {
+               strcpy(faci[TransNum[i]], AdcInfoInt[ch].Facility);
+               TransNum[i]++;
+            }
+         }
+         else if(AdcInfoInt[ch].Facility[1] == 'F')   F30Min[i].Trans[ssidx] = ch | 0x80;
+      }
+
+      for(k = 0;  k < eTransNum[i];  k++)
+      {
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
+         {
+            ssidx = E30MinInt[i][k].Trans[ch];
+            if(ssidx & 0x80)
+            {
+               if(abindex == 0)
+               {
+                  if(strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"\"") != 0 &&
+                     strcmp(AdcInfoInt[ssidx & 0x7F].PFacility[i], "\"null\"") != 0 && strcmp(AdcInfoInt[ssidx & 0x7F].PFacility[i], "\"\"") != 0)
+                  {
+                     abindex = 1;
+                     memcpy(&E30MinInt[i][k].Info, &AdcInfo[ssidx & 0x7F], sizeof(ADC_Info));
+                     E30MinInt[i][k].Info.Type[1] = 'A';
+                     strcpy(E30MinInt[i][k].Info.PFacility, AdcInfoInt[ssidx & 0x7F].PFacility[i]);
+
+                     strncpy(E30MinInt[i][k].Status.FacCode, &AdcInfoInt[ssidx & 0x7F].Facility[1], 5);
+                     strncpy(E30MinInt[i][k].Status.PFacCode, &AdcInfoInt[ssidx & 0x7F].PFacility[i][1], 5);
+                  }
+                  else
+                     E30MinInt[i][k].Trans[ch] = 0x00;
+               }
+               else
+               {
+                  if(strncmp(&AdcInfoInt[ssidx & 0x7F].Facility[1], E30MinInt[i][k].Status.FacCode, 5) != 0 ||
+                     strncmp(&AdcInfoInt[ssidx & 0x7F].PFacility[i][1], E30MinInt[i][k].Status.PFacCode, 5) != 0)
+                     E30MinInt[i][k].Trans[ch] = 0x00;
+               }
             }
          }
       }
@@ -3109,30 +3010,33 @@ void make_30min_dataN(void)
          }
       }
 
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(k = 0;  k < TransNum[i];  k++)
       {
-         ssidx = P30Min[i].Trans[ch];
-         if(ssidx & 0x80)
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
          {
-            if(abindex == 0)
+            ssidx = P30MinInt[i][k].Trans[ch];
+            if(ssidx & 0x80)
             {
-               if(strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"null\"") != 0 && strcmp(AdcInfo[ssidx & 0x7F].Facility, "\"\"") != 0)
+               if(abindex == 0)
                {
-                  abindex = 1;
-                  memcpy(&P30Min[i].Info, &AdcInfo[ssidx & 0x7F], sizeof(ADC_Info));
-                  P30Min[i].Info.Type[1] = 'A';
-                  strcpy(P30Min[i].Info.PFacility, AdcInfoInt[ssidx & 0x7F].PFacility[i]);
+                  if(strcmp(AdcInfoInt[ssidx & 0x7F].Facility, "\"null\"") != 0 && strcmp(AdcInfo[ssidx & 0x7F].Facility, "\"\"") != 0)
+                  {
+                     abindex = 1;
+                     memcpy(&P30MinInt[i][k].Info, &AdcInfo[ssidx & 0x7F], sizeof(ADC_Info));
+                     P30MinInt[i][k].Info.Type[1] = 'A';
+                     strcpy(P30MinInt[i][k].Info.PFacility, AdcInfoInt[ssidx & 0x7F].PFacility[i]);
 
-                  strncpy(P30Min[i].Status.FacCode, &AdcInfoInt[ssidx & 0x7F].Facility[1], 5);
+                     strncpy(P30MinInt[i][k].Status.FacCode, &AdcInfoInt[ssidx & 0x7F].Facility[1], 5);
+                  }
+                  else
+                     P30MinInt[i][k].Trans[ch] = 0x00;
                }
                else
-                  P30Min[i].Trans[ch] = 0x00;
-            }
-            else
-            {
-               if(strncmp(&AdcInfoInt[ssidx & 0x7F].Facility[1], P30Min[i].Status.FacCode, 5) != 0)
-                  P30Min[i].Trans[ch] = 0x00;
+               {
+                  if(strncmp(&AdcInfoInt[ssidx & 0x7F].Facility[1], P30MinInt[i][k].Status.FacCode, 5) != 0)
+                     P30MinInt[i][k].Trans[ch] = 0x00;
+               }
             }
          }
       }
@@ -3202,52 +3106,55 @@ void make_30min_dataN(void)
          }
       }
 
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(k = 0;  k < eTransNum[i];  k++)
       {
-         if(E30Min[i].Trans[ch] & 0x80)
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
          {
-            abindex = 1;
-            break;
-         }
-      }
-      if(abindex == 1)
-      {
-         ncntr = 0;     // 5분자료가 정상인것의 갯수
-         abcntr = 0;    // 5분자료가 비정상 또는 점검중의 갯수
-         nsum = 0;      // 정상자료만 합계
-         tsum = 0;      // 전체 합계
-         abindex = 0;   // 자료상 우선순위
-         for(ch = 0;  ch < 6;  ch++)
-         {
-            if(E5Min[i][ch].Status.State != 0xFF)
+            if(E30MinInt[i][k].Trans[ch] & 0x80)
             {
-               tsum += E5Min[i][ch].Status.Value;
-               if(E5Min[i][ch].Status.State == 0)  { ncntr++;  nsum += E5Min[i][ch].Status.Value; }      // 5분자료의 상태 (0:정상) 이면
-               else                                { abcntr++; abindex |= E5Min[i][ch].Status.State; }   // 5분자료의 상태 (8:점검중, 1:비정상범위) 이면
+               abindex = 1;
+               break;
             }
          }
-         if(ncntr >= abcntr)
-         { // 정상인것의 갯수가 많으면
-            avg = nsum / ncntr;
-            E30Min[i].Status.State = 0;
-            E30Min[i].Status.Value = avg;
-         }
-         else
+         if(abindex == 1)
          {
-            avg = tsum / (ncntr + abcntr);
-            if(abindex & 0x08)      E30Min[i].Status.State = 8;
-            else if(abindex & 0x04) E30Min[i].Status.State = 4;
-            else if(abindex & 0x02) E30Min[i].Status.State = 2;
-            else                    E30Min[i].Status.State = 1;
+            ncntr = 0;     // 5분자료가 정상인것의 갯수
+            abcntr = 0;    // 5분자료가 비정상 또는 점검중의 갯수
+            nsum = 0;      // 정상자료만 합계
+            tsum = 0;      // 전체 합계
+            abindex = 0;   // 자료상 우선순위
+            for(ch = 0;  ch < 6;  ch++)
+            {
+               if(E5MinInt[i][k][ch].Status.State != 0xFF)
+               {
+                  tsum += E5MinInt[i][k][ch].Status.Value;
+                  if(E5MinInt[i][k][ch].Status.State == 0)  { ncntr++;  nsum += E5MinInt[i][k][ch].Status.Value; }      // 5분자료의 상태 (0:정상) 이면
+                  else                                      { abcntr++; abindex |= E5MinInt[i][k][ch].Status.State; }   // 5분자료의 상태 (8:점검중, 1:비정상범위) 이면
+               }
+            }
+            if(ncntr >= abcntr)
+            { // 정상인것의 갯수가 많으면
+               avg = nsum / ncntr;
+               E30MinInt[i][k].Status.State = 0;
+               E30MinInt[i][k].Status.Value = avg;
+            }
+            else
+            {
+               avg = tsum / (ncntr + abcntr);
+               if(abindex & 0x08)      E30MinInt[i][k].Status.State = 8;
+               else if(abindex & 0x04) E30MinInt[i][k].Status.State = 4;
+               else if(abindex & 0x02) E30MinInt[i][k].Status.State = 2;
+               else                    E30MinInt[i][k].Status.State = 1;
 
-            E30Min[i].Status.Value = avg;
-         }
-         E30Min[i].Status.Operation = 0;
-         for(ch = 0;  ch < 6;  ch++)
-         {
-            if(E5Min[i][ch].Status.Operation != 0xFF)
-               E30Min[i].Status.Operation += E5Min[i][ch].Status.Operation;
+               E30MinInt[i][k].Status.Value = avg;
+            }
+            E30MinInt[i][k].Status.Operation = 0;
+            for(ch = 0;  ch < 6;  ch++)
+            {
+               if(E5MinInt[i][k][ch].Status.Operation != 0xFF)
+                  E30MinInt[i][k].Status.Operation += E5MinInt[i][k][ch].Status.Operation;
+            }
          }
       }
 
@@ -3300,52 +3207,55 @@ void make_30min_dataN(void)
          }
       }
 
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(k = 0;  k < TransNum[i];  k++)
       {
-         if(P30Min[i].Trans[ch] & 0x80)
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
          {
-            abindex = 1;
-            break;
-         }
-      }
-      if(abindex == 1)
-      {
-         ncntr = 0;     // 5분자료가 정상인것의 갯수
-         abcntr = 0;    // 5분자료가 비정상 또는 점검중의 갯수
-         nsum = 0;      // 정상자료만 합계
-         tsum = 0;      // 전체 합계
-         abindex = 0;   // 자료상 우선순위
-         for(ch = 0;  ch < 6;  ch++)
-         {
-            if(P5Min[i][ch].Status.State != 0xFF)
+            if(P30MinInt[i][k].Trans[ch] & 0x80)
             {
-               tsum += P5Min[i][ch].Status.Value;
-               if(P5Min[i][ch].Status.State == 0)   { ncntr++;  nsum += P5Min[i][ch].Status.Value; }      // 5분자료의 상태 (0:정상) 이면
-               else                                 { abcntr++; abindex |= P5Min[i][ch].Status.State; }   // 5분자료의 상태 (8:점검중, 1:비정상범위) 이면
+               abindex = 1;
+               break;
             }
          }
-         if(ncntr >= abcntr)
-         { // 정상인것의 갯수가 많으면
-            avg = nsum / ncntr;
-            P30Min[i].Status.State = 0;
-            P30Min[i].Status.Value = avg;
-         }
-         else
+         if(abindex == 1)
          {
-            avg = tsum / (ncntr + abcntr);
-            if(abindex & 0x08)      P30Min[i].Status.State = 8;
-            else if(abindex & 0x04) P30Min[i].Status.State = 4;
-            else if(abindex & 0x02) P30Min[i].Status.State = 2;
-            else                    P30Min[i].Status.State = 1;
-      
-            P30Min[i].Status.Value = avg;
-         }
-         P30Min[i].Status.Operation = 0;
-         for(ch = 0;  ch < 6;  ch++)
-         {
-            if(P5Min[i][ch].Status.Operation != 0xFF)
-               P30Min[i].Status.Operation += P5Min[i][ch].Status.Operation;
+            ncntr = 0;     // 5분자료가 정상인것의 갯수
+            abcntr = 0;    // 5분자료가 비정상 또는 점검중의 갯수
+            nsum = 0;      // 정상자료만 합계
+            tsum = 0;      // 전체 합계
+            abindex = 0;   // 자료상 우선순위
+            for(ch = 0;  ch < 6;  ch++)
+            {
+               if(P5MinInt[i][k][ch].Status.State != 0xFF)
+               {
+                  tsum += P5MinInt[i][k][ch].Status.Value;
+                  if(P5MinInt[i][k][ch].Status.State == 0)  { ncntr++;  nsum += P5MinInt[i][k][ch].Status.Value; }      // 5분자료의 상태 (0:정상) 이면
+                  else                                      { abcntr++; abindex |= P5MinInt[i][k][ch].Status.State; }   // 5분자료의 상태 (8:점검중, 1:비정상범위) 이면
+               }
+            }
+            if(ncntr >= abcntr)
+            { // 정상인것의 갯수가 많으면
+               avg = nsum / ncntr;
+               P30MinInt[i][k].Status.State = 0;
+               P30MinInt[i][k].Status.Value = avg;
+            }
+            else
+            {
+               avg = tsum / (ncntr + abcntr);
+               if(abindex & 0x08)      P30MinInt[i][k].Status.State = 8;
+               else if(abindex & 0x04) P30MinInt[i][k].Status.State = 4;
+               else if(abindex & 0x02) P30MinInt[i][k].Status.State = 2;
+               else                    P30MinInt[i][k].Status.State = 1;
+         
+               P30MinInt[i][k].Status.Value = avg;
+            }
+            P30MinInt[i][k].Status.Operation = 0;
+            for(ch = 0;  ch < 6;  ch++)
+            {
+               if(P5MinInt[i][k][ch].Status.Operation != 0xFF)
+                  P30MinInt[i][k].Status.Operation += P5MinInt[i][k][ch].Status.Operation;
+            }
          }
       }
 
@@ -3400,58 +3310,62 @@ void make_30min_dataN(void)
          //        repdata->Status[ch].FacCode, repdata->Status[ch].PFacCode, repdata->Status[ch].Value);
       }
 
-      abindex = 0;
-      for(ch = 0;  ch < 4;  ch++)
+      for(k = 0;  k < eTransNum[i];  k++)
       {
-         if(E30Min[i].Trans[ch] & 0x80)
+         abindex = 0;
+         for(ch = 0;  ch < 4;  ch++)
          {
-            abindex = 1;
-            break;
-         }
-      }
-      if(abindex == 1)
-      {
-         //printf("시설코드 = %s & %s\n", E30Min[i].Status.FacCode, E30Min[i].Status.PFacCode);
-         if(strncmp(E30Min[i].Status.FacCode, "     ", 5) == 0)         // 시설코드가 없으면
-         {
-            E30Min[i].Status.PStatus = 3;                               // 방지시설정상여부 : 해당없음(3)
-         }
-         else if(strncmp(E30Min[i].Status.PFacCode, "     ", 5) == 0)   // 방지/송풍시설이 없으면
-         {
-            E30Min[i].Status.PStatus = 3;                               // 방지시설정상여부 : 해당없음(3)
-         }
-         else
-         {
-            ncntr = 0;
-            nsum = 0;
-            abcntr = 0;
-            abindex = 0;
-            for(ch = 0;  ch < 6;  ch++)
+            if(E30MinInt[i][k].Trans[ch] & 0x80)
             {
-               if(E5Min[i][ch].Status.Operation != 0xFF)
-               {
-                  nsum++;
-                  if ( E5Min[i][ch].Status.PStatus == 1 )      { ncntr++; }                  // 정상 갯수
-                  else if ( E5Min[i][ch].Status.PStatus == 0 ) { abcntr++; }                 // 비정상 갯수
-                  else if ( E5Min[i][ch].Status.PStatus == 8 ) { abcntr++; abindex |= 0x01;} // 비정상 갯수, 비정상 우선순위
-                  else if ( E5Min[i][ch].Status.PStatus == 9 ) { abcntr++; abindex |= 0x02;} // 비정상 갯수, 비정상 우선순위
-               }
+               abindex = 1;
+               break;
             }
-            if ( ncntr == nsum && abcntr == 0 )
+         }
+         if(abindex == 1)
+         {
+            //printf("시설코드 = %s & %s\n", E30MinInt[i][k].Status.FacCode, E30MinInt[i][k].Status.PFacCode);
+            if(strncmp(E30MinInt[i][k].Status.FacCode, "     ", 5) == 0)         // 시설코드가 없으면
             {
-               E30Min[i].Status.PStatus = 1; // 정상
+               E30MinInt[i][k].Status.PStatus = 3;                               // 방지시설정상여부 : 해당없음(3)
+            }
+            else if(strncmp(E30MinInt[i][k].Status.PFacCode, "     ", 5) == 0)   // 방지/송풍시설이 없으면
+            {
+               E30MinInt[i][k].Status.PStatus = 3;                               // 방지시설정상여부 : 해당없음(3)
             }
             else
             {
-               if ( abindex & 0x02 )      E30Min[i].Status.PStatus = 9; // 비정상유예(9)
-               else if ( abindex & 0x01 ) E30Min[i].Status.PStatus = 8; // 비정상유예(8)
-               else                       E30Min[i].Status.PStatus = 0; // 비정상(0)
+               ncntr = 0;
+               nsum = 0;
+               abcntr = 0;
+               abindex = 0;
+               for(ch = 0;  ch < 6;  ch++)
+               {
+                  if(E5MinInt[i][k][ch].Status.Operation != 0xFF)
+                  {
+                     nsum++;
+                     if ( E5MinInt[i][k][ch].Status.PStatus == 1 )      { ncntr++; }                  // 정상 갯수
+                     else if ( E5MinInt[i][k][ch].Status.PStatus == 0 ) { abcntr++; }                 // 비정상 갯수
+                     else if ( E5MinInt[i][k][ch].Status.PStatus == 8 ) { abcntr++; abindex |= 0x01;} // 비정상 갯수, 비정상 우선순위
+                     else if ( E5MinInt[i][k][ch].Status.PStatus == 9 ) { abcntr++; abindex |= 0x02;} // 비정상 갯수, 비정상 우선순위
+                  }
+               }
+               if ( ncntr == nsum && abcntr == 0 )
+               {
+                  E30MinInt[i][k].Status.PStatus = 1; // 정상
+               }
+               else
+               {
+                  if ( abindex & 0x02 )      E30MinInt[i][k].Status.PStatus = 9; // 비정상유예(9)
+                  else if ( abindex & 0x01 ) E30MinInt[i][k].Status.PStatus = 8; // 비정상유예(8)
+                  else                       E30MinInt[i][k].Status.PStatus = 0; // 비정상(0)
+               }
             }
          }
       }
 
       F30Min[i].Status.PStatus = 3;
-      P30Min[i].Status.PStatus = 3;
+      for(k = 0;  k < TransNum[i];  k++)
+         P30MinInt[i][k].Status.PStatus = 3;
    }
 }
 
@@ -3947,53 +3861,53 @@ int	Calc_0_47(int Hour, int Minute)
 
 time_t	goback72hours(time_t ticks)
 {
-   struct tm   *lt_tmp;
+   struct tm   lt_tmp;
    time_t      ticks_tmp;
 
    ticks_tmp = ticks;
 
    //printf("CLIENTA:Go back 72-hours\n");
-   lt_tmp = localtime(&ticks_tmp);
-   ticks_tmp -= lt_tmp->tm_sec;
-   lt_tmp = localtime(&ticks_tmp);
+   localtime_r(&ticks_tmp, &lt_tmp);
+   ticks_tmp -= lt_tmp.tm_sec;
+   localtime_r(&ticks_tmp, &lt_tmp);
 
-   if((lt_tmp->tm_min%5) != 0)
+   if((lt_tmp.tm_min%5) != 0)
    {
       int   i;
 
-      i = lt_tmp->tm_min / 5;
-      ticks_tmp -= ((lt_tmp->tm_min - 5*i) * 60);
+      i = lt_tmp.tm_min / 5;
+      ticks_tmp -= ((lt_tmp.tm_min - 5*i) * 60);
    }
 
-   lt_tmp = localtime(&ticks_tmp);
+   localtime_r(&ticks_tmp, &lt_tmp);
    ticks_tmp -= (72 * 60 * 60);
-   lt_tmp = localtime(&ticks_tmp);
+   localtime_r(&ticks_tmp, &lt_tmp);
 
    return ticks_tmp;
 }
 
 time_t goback30days(time_t ticks)
 {
-   struct tm   *lt_tmp;
+   struct tm   lt_tmp;
    time_t      ticks_tmp;
 
    ticks_tmp = ticks;
 
-   lt_tmp = localtime(&ticks_tmp);
-   ticks_tmp -= lt_tmp->tm_sec;
-   lt_tmp = localtime(&ticks_tmp);
+   localtime_r(&ticks_tmp, &lt_tmp);
+   ticks_tmp -= lt_tmp.tm_sec;
+   localtime_r(&ticks_tmp, &lt_tmp);
 
-   if((lt_tmp->tm_min%5) != 0)
+   if((lt_tmp.tm_min%5) != 0)
    {
       int   i;
 
-      i = lt_tmp->tm_min / 5;
-      ticks_tmp -= ((lt_tmp->tm_min - 5*i) * 60);
+      i = lt_tmp.tm_min / 5;
+      ticks_tmp -= ((lt_tmp.tm_min - 5*i) * 60);
    }
 
-   lt_tmp = localtime(&ticks_tmp);
+   localtime_r(&ticks_tmp, &lt_tmp);
    ticks_tmp -= (720 * 60 * 60);
-   lt_tmp = localtime(&ticks_tmp);
+   localtime_r(&ticks_tmp, &lt_tmp);
 
    return ticks_tmp;
 }
@@ -4189,9 +4103,9 @@ int send_check_ACKB(int sockfd, char *sendbuff, int sendbyte)
 
 int sendA_tdah_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode)
 {
-   int      num, number_item, send_buf_len, tx_result;
-   char     send_buf[2048];
-   char     length[5];
+   int      num, number_item, send_buf_len, tx_result = 0;
+   char     send_buf[20480];
+   char     length[5] = {0};
    char     numbers[3];
 
    FILE     *fp = NULL;
@@ -4247,11 +4161,11 @@ int sendA_tdah_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode
          item_tdah->run_status       = temp6[0];
          item_tdah->pfacility_status = temp7[0];
 
-         printf("CLIENTA:tdah[%d]->sisul_cd = %c%c%c%c%c, Type = %c, Value = %c%c%c%c%c%c, Status = %c, Run Status = %c, 방지시설상태 = %c\n",
-                i, item_tdah->sisul_code[0], item_tdah->sisul_code[1], item_tdah->sisul_code[2], item_tdah->sisul_code[3],
-                item_tdah->sisul_code[4], item_tdah->item_code, item_tdah->measure_val[0], item_tdah->measure_val[1],
-                item_tdah->measure_val[2], item_tdah->measure_val[3], item_tdah->measure_val[4], item_tdah->measure_val[5],
-                item_tdah->measure_status, item_tdah->run_status, item_tdah->pfacility_status);
+         //printf("CLIENTA:tdah[%d]->sisul_cd = %c%c%c%c%c, Type = %c, Value = %c%c%c%c%c%c, Status = %c, Run Status = %c, 방지시설상태 = %c\n",
+         //       i, item_tdah->sisul_code[0], item_tdah->sisul_code[1], item_tdah->sisul_code[2], item_tdah->sisul_code[3],
+         //       item_tdah->sisul_code[4], item_tdah->item_code, item_tdah->measure_val[0], item_tdah->measure_val[1],
+         //       item_tdah->measure_val[2], item_tdah->measure_val[3], item_tdah->measure_val[4], item_tdah->measure_val[5],
+         //       item_tdah->measure_status, item_tdah->run_status, item_tdah->pfacility_status);
          i++;
       }
    }
@@ -4259,41 +4173,50 @@ int sendA_tdah_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode
    printf("CLIENTA:item numbers = %d\n", number_item);
    fclose(fp);
 	
-   strncpy(txmsg->command, "TDAH", 4);
-   strncpy(txmsg->com_code, tempCom, 7);
-   strncpy(txmsg->smoke_stack, scode, 3);
-   send_buf_len = sizeof(TX_HEADER) - 1 + (number_item * sizeof(ITEM_TYPE)) + 2;
-   sprintf(length, "%4d", send_buf_len);
-   strncpy(txmsg->total_len, length, 4);
-   strncpy(txmsg->fiv_haf, fivhaf, 3);
-   strncpy(txmsg->measure_time, datetime, 10);
-   sprintf(numbers, "%2d", number_item);
-   strncpy(txmsg->num_item, numbers, 2);
-
-   tx_result = send_check_ACKA(sock_fd, send_buf, send_buf_len);
-   // 1'st & 2'nd 송수신 결과 처리 ============================
-   fp = fopen(file_name, "r+");
-   if ( fp != NULL )
+   if(number_item > 0)
    {
-      fseek(fp, 0, SEEK_SET);
-      if( tx_result >= 1 && tx_result <= 4 )
-      {  // ACK수신, NACK수신, 응답없음, 서버와연결종료
-         i = '0' + tx_result;
-         fwrite(&i, sizeof(char), 1, fp);
-      }
-      else
+      strncpy(txmsg->command, "TDAH", 4);
+      strncpy(txmsg->com_code, tempCom, 7);
+      strncpy(txmsg->smoke_stack, scode, 3);
+      send_buf_len = sizeof(TX_HEADER) - 1 + (number_item * sizeof(ITEM_TYPE)) + 2;
+
+      if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+      else                       sprintf(length, "%4d", send_buf_len);
+      strncpy(txmsg->total_len, length, 4);
+
+      strncpy(txmsg->fiv_haf, fivhaf, 3);
+      strncpy(txmsg->measure_time, datetime, 10);
+
+      if(number_item > 99)       to_base36(number_item, numbers, 2);
+      else                       sprintf(numbers, "%2d", number_item);
+      strncpy(txmsg->num_item, numbers, 2);
+
+      tx_result = send_check_ACKA(sock_fd, send_buf, send_buf_len);
+      // 1'st & 2'nd 송수신 결과 처리 ============================
+      fp = fopen(file_name, "r+");
+      if ( fp != NULL )
       {
-         fwrite("5", sizeof(char), 1, fp);
+         fseek(fp, 0, SEEK_SET);
+         if( tx_result >= 1 && tx_result <= 4 )
+         {  // ACK수신, NACK수신, 응답없음, 서버와연결종료
+            i = '0' + tx_result;
+            fwrite(&i, sizeof(char), 1, fp);
+         }
+         else
+         {
+            fwrite("5", sizeof(char), 1, fp);
+         }
+         fclose(fp);
       }
-      fclose(fp);
    }
+
    return tx_result;
 }
 
 int sendA_tnoh_from_file(int sock_fd, char *file_name, char *scode)
 {
-   int      num, number_item, send_buf_len, tx_result;
-   char     send_buf[2048];
+   int      num, number_item, send_buf_len, tx_result= 0;
+   char     send_buf[20480];
    char     length[5];
    char     numbers[3];
    FILE     *fp = NULL;
@@ -4341,56 +4264,69 @@ int sendA_tnoh_from_file(int sock_fd, char *file_name, char *scode)
          item_tnoh = (ITEM_TNOH *) &txmsg->dat[sizeof(ITEM_TNOH)*i];
          // 시설코드, 측정항목, 가동상태, 방지시설정상여부
          sscanf(temp, "%[^,],%[^,],%[^,],%[^,]", temp1, temp2, temp3, temp4); 
-         strncpy(item_tnoh->sisul_code, temp1, 5);
-         item_tnoh->item_code        = temp2[0];
-         item_tnoh->run_status       = temp3[0];
-         item_tnoh->pfacility_status = temp4[0];
 
-         printf("CLIENTA:tnoh[%d]->Ssisul_cd = %c%c%c%c%c, Type = %c, Run Status = %c, .방지시설상태 = %c\n", i,
-         item_tnoh->sisul_code[0], item_tnoh->sisul_code[1], item_tnoh->sisul_code[2], item_tnoh->sisul_code[3], item_tnoh->sisul_code[4],
-         item_tnoh->item_code, item_tnoh->run_status, item_tnoh->pfacility_status);
-         i++;
+         if((temp3[0] >= '1' && temp3[0] <= '5') || temp4[0] != '1')
+         {
+            strncpy(item_tnoh->sisul_code, temp1, 5);
+            item_tnoh->item_code        = temp2[0];
+            item_tnoh->run_status       = temp3[0];
+            item_tnoh->pfacility_status = temp4[0];
+
+            //printf("CLIENTA:tnoh[%d]->Ssisul_cd = %c%c%c%c%c, Type = %c, Run Status = %c, .방지시설상태 = %c\n", i,
+            //item_tnoh->sisul_code[0], item_tnoh->sisul_code[1], item_tnoh->sisul_code[2], item_tnoh->sisul_code[3], item_tnoh->sisul_code[4],
+            //item_tnoh->item_code, item_tnoh->run_status, item_tnoh->pfacility_status);
+            i++;
+         }
       }
 	}
    number_item = i;
    printf("CLIENTA:item numbers = %d\n", number_item);
    fclose(fp);
 	
-   strncpy(txmsg->command, "TNOH", 4);
-   strncpy(txmsg->com_code, tempCom, 7);
-   strncpy(txmsg->smoke_stack, scode, 3);
-   send_buf_len = sizeof(TX_HEADER) - 1 + (number_item * sizeof(ITEM_TNOH)) + 2;
-   sprintf(length, "%4d", send_buf_len);
-   strncpy(txmsg->total_len, length, 4);
-   strncpy(txmsg->fiv_haf, "HAF", 3);
-   strncpy(txmsg->measure_time, datetime, 10);
-   sprintf(numbers, "%2d", number_item);
-   strncpy(txmsg->num_item, numbers, 2);
-
-   tx_result = send_check_ACKA(sock_fd, send_buf, send_buf_len);
-   // 1'st & 2'nd 송수신 결과 처리 ============================
-   fp = fopen(file_name, "r+");
-   if ( fp != NULL )
+   if(number_item > 0)
    {
-      fseek(fp, 0, SEEK_SET);
-      if( tx_result >= 1 && tx_result <= 4 )
-      {  // ACK수신, NACK수신, 응답없음, 서버와연결종료
-         i = '0' + tx_result;
-         fwrite(&i, sizeof(char), 1, fp);
-      }
-      else
+      strncpy(txmsg->command, "TNOH", 4);
+      strncpy(txmsg->com_code, tempCom, 7);
+      strncpy(txmsg->smoke_stack, scode, 3);
+      send_buf_len = sizeof(TX_HEADER) - 1 + (number_item * sizeof(ITEM_TNOH)) + 2;
+
+      if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+      else                       sprintf(length, "%4d", send_buf_len);
+      strncpy(txmsg->total_len, length, 4);
+
+      strncpy(txmsg->fiv_haf, "HAF", 3);
+      strncpy(txmsg->measure_time, datetime, 10);
+
+      if(number_item > 99)       to_base36(number_item, numbers, 2);
+      else                       sprintf(numbers, "%2d", number_item);
+      strncpy(txmsg->num_item, numbers, 2);
+
+      tx_result = send_check_ACKA(sock_fd, send_buf, send_buf_len);
+      // 1'st & 2'nd 송수신 결과 처리 ============================
+      fp = fopen(file_name, "r+");
+      if ( fp != NULL )
       {
-         fwrite("5", sizeof(char), 1, fp);
+         fseek(fp, 0, SEEK_SET);
+         if( tx_result >= 1 && tx_result <= 4 )
+         {  // ACK수신, NACK수신, 응답없음, 서버와연결종료
+            i = '0' + tx_result;
+            fwrite(&i, sizeof(char), 1, fp);
+         }
+         else
+         {
+            fwrite("5", sizeof(char), 1, fp);
+         }
+         fclose(fp);
       }
-      fclose(fp);
    }
+
    return tx_result;
 }
 
 int sendB_tnoh_from_file(int sock_fd, char *file_name, char *scode)
 {
-   int      num, number_item, send_buf_len, tx_result;
-   char     send_buf[2048];
+   int      num, number_item, send_buf_len, tx_result = 0;
+   char     send_buf[20480];
    char     length[5];
    char     numbers[3];
    FILE     *fp = NULL;
@@ -4443,57 +4379,70 @@ int sendB_tnoh_from_file(int sock_fd, char *file_name, char *scode)
          item_tnoh = (ITEM_TNOH *) &txmsg->dat[sizeof(ITEM_TNOH)*i];
          // 시설코드, 측정항목, 가동상태, 방지시설정상여부
          sscanf(temp, "%[^,],%[^,],%[^,],%[^,]", temp1, temp2, temp3, temp4); 
-         strncpy(item_tnoh->sisul_code, temp1, 5);
-         item_tnoh->item_code        = temp2[0];
-         item_tnoh->run_status       = temp3[0];
-         item_tnoh->pfacility_status = temp4[0];
 
-         printf("CLIENTB:tnoh[%d]->Ssisul_cd = %c%c%c%c%c, Type = %c, Run Status = %c, .방지시설상태 = %c\n", i,
-         item_tnoh->sisul_code[0], item_tnoh->sisul_code[1], item_tnoh->sisul_code[2], item_tnoh->sisul_code[3], item_tnoh->sisul_code[4],
-         item_tnoh->item_code, item_tnoh->run_status, item_tnoh->pfacility_status);
-         i++;
+         if((temp3[0] >= '1' && temp3[0] <= '5') || temp4[0] != '1')
+         {
+            strncpy(item_tnoh->sisul_code, temp1, 5);
+            item_tnoh->item_code        = temp2[0];
+            item_tnoh->run_status       = temp3[0];
+            item_tnoh->pfacility_status = temp4[0];
+
+            //printf("CLIENTB:tnoh[%d]->Ssisul_cd = %c%c%c%c%c, Type = %c, Run Status = %c, .방지시설상태 = %c\n", i,
+            //item_tnoh->sisul_code[0], item_tnoh->sisul_code[1], item_tnoh->sisul_code[2], item_tnoh->sisul_code[3], item_tnoh->sisul_code[4],
+            //item_tnoh->item_code, item_tnoh->run_status, item_tnoh->pfacility_status);
+            i++;
+         }
       }
 	}
    number_item = i;
    printf("CLIENTA:item numbers = %d\n", number_item);
    fclose(fp);
 	
-   strncpy(txmsg->command, "TNOH", 4);
-   strncpy(txmsg->com_code, tempCom, 7);
-   strncpy(txmsg->smoke_stack, scode, 3);
-   send_buf_len = sizeof(TX_HEADER) - 1 + (number_item * sizeof(ITEM_TNOH)) + 2;
-   sprintf(length, "%4d", send_buf_len);
-   strncpy(txmsg->total_len, length, 4);
-   strncpy(txmsg->fiv_haf, "HAF", 3);
-   strncpy(txmsg->measure_time, datetime, 10);
-   sprintf(numbers, "%2d", number_item);
-   strncpy(txmsg->num_item, numbers, 2);
-
-   tx_result = send_check_ACKB(sock_fd, send_buf, send_buf_len);
-   // 1'st & 2'nd 송수신 결과 처리 ============================
-   fp = fopen(file_name, "r+");
-   if ( fp != NULL )
+   if(number_item > 0)
    {
-      fseek(fp, 0, SEEK_SET);
-      if( tx_result >= 1 && tx_result <= 4 )
-      {  // ACK수신, NACK수신, 응답없음, 서버와연결종료
-         i = '0' + tx_result;
-         fwrite(&i, sizeof(char), 1, fp);
-      }
-      else
+      strncpy(txmsg->command, "TNOH", 4);
+      strncpy(txmsg->com_code, tempCom, 7);
+      strncpy(txmsg->smoke_stack, scode, 3);
+      send_buf_len = sizeof(TX_HEADER) - 1 + (number_item * sizeof(ITEM_TNOH)) + 2;
+
+      if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+      else                       sprintf(length, "%4d", send_buf_len);
+      strncpy(txmsg->total_len, length, 4);
+
+      strncpy(txmsg->fiv_haf, "HAF", 3);
+      strncpy(txmsg->measure_time, datetime, 10);
+
+      if(number_item > 99)       to_base36(number_item, numbers, 2);
+      else                       sprintf(numbers, "%2d", number_item);
+      strncpy(txmsg->num_item, numbers, 2);
+
+      tx_result = send_check_ACKB(sock_fd, send_buf, send_buf_len);
+      // 1'st & 2'nd 송수신 결과 처리 ============================
+      fp = fopen(file_name, "r+");
+      if ( fp != NULL )
       {
-         fwrite("5", sizeof(char), 1, fp);
+         fseek(fp, 0, SEEK_SET);
+         if( tx_result >= 1 && tx_result <= 4 )
+         {  // ACK수신, NACK수신, 응답없음, 서버와연결종료
+            i = '0' + tx_result;
+            fwrite(&i, sizeof(char), 1, fp);
+         }
+         else
+         {
+            fwrite("5", sizeof(char), 1, fp);
+         }
+         fclose(fp);
       }
-      fclose(fp);
    }
+
    return tx_result;
 	
 }
 
 int sendB_tfdh_from_file(int sock_fd, char *file_name, char *fivhaf, int flag, char *scode)
 {
-   int      num, number_item, send_buf_len, tx_result;
-   char     send_buf[2048];
+   int      num, number_item, send_buf_len, tx_result = 0;
+   char     send_buf[20480];
    char     length[5];
    char     numbers[3];
    FILE     *fp = NULL;
@@ -4565,11 +4514,11 @@ int sendB_tfdh_from_file(int sock_fd, char *file_name, char *fivhaf, int flag, c
          item_tfdh->run_status       = temp6[0];
          item_tfdh->pfacility_status = temp7[0];
 
-         printf("CLIENTB:tfdh[%d]->sisul_cd = %c%c%c%c%c, Type = %c, Value = %c%c%c%c%c%c, Status = %c, Run Status = %c, 방지시설상태 = %c\n",
-                i, item_tfdh->sisul_code[0], item_tfdh->sisul_code[1], item_tfdh->sisul_code[2], item_tfdh->sisul_code[3],
-                item_tfdh->sisul_code[4], item_tfdh->item_code, item_tfdh->measure_val[0], item_tfdh->measure_val[1],
-                item_tfdh->measure_val[2], item_tfdh->measure_val[3], item_tfdh->measure_val[4], item_tfdh->measure_val[5],
-                item_tfdh->measure_status, item_tfdh->run_status, item_tfdh->pfacility_status);
+         //printf("CLIENTB:tfdh[%d]->sisul_cd = %c%c%c%c%c, Type = %c, Value = %c%c%c%c%c%c, Status = %c, Run Status = %c, 방지시설상태 = %c\n",
+         //       i, item_tfdh->sisul_code[0], item_tfdh->sisul_code[1], item_tfdh->sisul_code[2], item_tfdh->sisul_code[3],
+         //       item_tfdh->sisul_code[4], item_tfdh->item_code, item_tfdh->measure_val[0], item_tfdh->measure_val[1],
+         //       item_tfdh->measure_val[2], item_tfdh->measure_val[3], item_tfdh->measure_val[4], item_tfdh->measure_val[5],
+         //       item_tfdh->measure_status, item_tfdh->run_status, item_tfdh->pfacility_status);
          i++;
       }
    }
@@ -4577,41 +4526,50 @@ int sendB_tfdh_from_file(int sock_fd, char *file_name, char *fivhaf, int flag, c
    printf("CLIENTB:item numbers = %d\n", number_item);
    fclose(fp);
 	
-   strncpy(txmsg->command, "TFDH", 4);
-   strncpy(txmsg->com_code, tempCom, 7);
-   strncpy(txmsg->smoke_stack, scode, 3);
-   send_buf_len = sizeof(TX_HEADER) - 1 + (number_item * sizeof(ITEM_TYPE)) + 2;
-   sprintf(length, "%4d", send_buf_len);
-   strncpy(txmsg->total_len, length, 4);
-   strncpy(txmsg->fiv_haf, fivhaf, 3);
-   strncpy(txmsg->measure_time, datetime, 10);
-   sprintf(numbers, "%2d", number_item);
-   strncpy(txmsg->num_item, numbers, 2);
-
-   tx_result = send_check_ACKB(sock_fd, send_buf, send_buf_len);
-   // 1'st & 2'nd 송수신 결과 처리 ============================
-   fp = fopen(file_name, "r+");
-   if ( fp != NULL )
+   if(number_item > 0)
    {
-      fseek(fp, 0, SEEK_SET);
-      if( tx_result >= 1 && tx_result <= 4 )
-      {  // ACK수신, NACK수신, 응답없음, 서버와연결종료
-         i = '0' + tx_result;
-         fwrite(&i, sizeof(char), 1, fp);
-      }
-      else
+      strncpy(txmsg->command, "TFDH", 4);
+      strncpy(txmsg->com_code, tempCom, 7);
+      strncpy(txmsg->smoke_stack, scode, 3);
+      send_buf_len = sizeof(TX_HEADER) - 1 + (number_item * sizeof(ITEM_TYPE)) + 2;
+
+      if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+      else                       sprintf(length, "%4d", send_buf_len);
+      strncpy(txmsg->total_len, length, 4);
+
+      strncpy(txmsg->fiv_haf, fivhaf, 3);
+      strncpy(txmsg->measure_time, datetime, 10);
+
+      if(number_item > 99)       to_base36(number_item, numbers, 2);
+      else                       sprintf(numbers, "%2d", number_item);
+      strncpy(txmsg->num_item, numbers, 2);
+
+      tx_result = send_check_ACKB(sock_fd, send_buf, send_buf_len);
+      // 1'st & 2'nd 송수신 결과 처리 ============================
+      fp = fopen(file_name, "r+");
+      if ( fp != NULL )
       {
-         fwrite("5", sizeof(char), 1, fp);
+         fseek(fp, 0, SEEK_SET);
+         if( tx_result >= 1 && tx_result <= 4 )
+         {  // ACK수신, NACK수신, 응답없음, 서버와연결종료
+            i = '0' + tx_result;
+            fwrite(&i, sizeof(char), 1, fp);
+         }
+         else
+         {
+            fwrite("5", sizeof(char), 1, fp);
+         }
+         fclose(fp);
       }
-      fclose(fp);
    }
+
    return tx_result;
 }
 
 int sendA_tddh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode)
 {
-   int      num, number_item, send_buf_len, tx_result;
-   char     send_buf[2048];
+   int      num, number_item, send_buf_len, tx_result = 0;
+   char     send_buf[20480];
    char     length[5];
    char     numbers[3];
    FILE     *fp = NULL;
@@ -4620,7 +4578,7 @@ int sendA_tddh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode
    char     count[3] = {0};
    char     ctdah[3] = {0};
    char     ctofh[3] = {0};
-   char     citem[2] = {0};
+   char     citem[3] = {0};
    int      i, j;
    char     *lines;
 
@@ -4708,11 +4666,11 @@ int sendA_tddh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode
          strncpy(item_tddh->pwrfail, temp6, 3);
          strncpy(item_tddh->check,   temp7, 3);
 
-         printf("CLIENTA:tddh[%d]->Fcode = %c%c%c%c%c, Icode = %c, normal = %c%c%c, abnorm = %c%c%c, commerr = %c%c%c, pwrfail = %c%c%c, check = %c%c%c\n",
-         i, item_tddh->Fcode[0], item_tddh->Fcode[1], item_tddh->Fcode[2], item_tddh->Fcode[3], item_tddh->Fcode[4], item_tddh->Icode,
-         item_tddh->normal[0], item_tddh->normal[1], item_tddh->normal[2], item_tddh->abnorm[0], item_tddh->abnorm[1], item_tddh->abnorm[2],
-         item_tddh->commerr[0], item_tddh->commerr[1], item_tddh->commerr[2], item_tddh->pwrfail[0], item_tddh->pwrfail[1], item_tddh->pwrfail[2],
-         item_tddh->check[0], item_tddh->check[1], item_tddh->check[2]);
+         //printf("CLIENTA:tddh[%d]->Fcode = %c%c%c%c%c, Icode = %c, normal = %c%c%c, abnorm = %c%c%c, commerr = %c%c%c, pwrfail = %c%c%c, check = %c%c%c\n",
+         //i, item_tddh->Fcode[0], item_tddh->Fcode[1], item_tddh->Fcode[2], item_tddh->Fcode[3], item_tddh->Fcode[4], item_tddh->Icode,
+         //item_tddh->normal[0], item_tddh->normal[1], item_tddh->normal[2], item_tddh->abnorm[0], item_tddh->abnorm[1], item_tddh->abnorm[2],
+         //item_tddh->commerr[0], item_tddh->commerr[1], item_tddh->commerr[2], item_tddh->pwrfail[0], item_tddh->pwrfail[1], item_tddh->pwrfail[2],
+         //item_tddh->check[0], item_tddh->check[1], item_tddh->check[2]);
          i++;
       }
    }
@@ -4720,43 +4678,52 @@ int sendA_tddh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode
    printf("CLIENTA:item numbers = %d\n", number_item);
    fclose(fp);
 
-   strncpy(txmsg->command, "TDDH", 4);
-   strncpy(txmsg->com_code, tempCom, 7);
-   strncpy(txmsg->smoke_stack, scode, 3);
-   send_buf_len = sizeof(DAILY_CMMD) + (number_item * sizeof(DAILY_ITEM)) + 2;
-   sprintf(length, "%4d", send_buf_len);
-   strncpy(txmsg->total_len, length, 4);
-   strncpy(txmsg->fiv_haf, fivhaf, 3);
-	strncpy(txmsg->date, yyyymmdd, 8);
-	strncpy(txmsg->num_daily, count, 3);
-	strncpy(txmsg->num_tdah, ctdah, 3);
-	strncpy(txmsg->num_tofh, ctofh, 3);
-	strncpy(txmsg->num_item, citem, 2);
-
-   tx_result = send_check_ACKA(sock_fd, send_buf, send_buf_len);
-   // 1'st & 2'nd 송수신 결과 처리 ============================
-   fp = fopen(file_name, "r+");
-   if ( fp != NULL )
+   if(number_item > 0)
    {
-      fseek(fp, 0, SEEK_SET);
-      if( tx_result >= 1 && tx_result <= 4 )
-      {  // ACK수신, NACK수신, 응답없음, 서버와연결종료
-         i = '0' + tx_result;
-         fwrite(&i, sizeof(char), 1, fp);
-      }
-      else
+      strncpy(txmsg->command, "TDDH", 4);
+      strncpy(txmsg->com_code, tempCom, 7);
+      strncpy(txmsg->smoke_stack, scode, 3);
+      send_buf_len = sizeof(DAILY_CMMD) + (number_item * sizeof(DAILY_ITEM)) + 2;
+
+      if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+      else                       sprintf(length, "%4d", send_buf_len);
+      strncpy(txmsg->total_len, length, 4);
+
+      strncpy(txmsg->fiv_haf, fivhaf, 3);
+   	strncpy(txmsg->date, yyyymmdd, 8);
+   	strncpy(txmsg->num_daily, count, 3);
+   	strncpy(txmsg->num_tdah, ctdah, 3);
+   	strncpy(txmsg->num_tofh, ctofh, 3);
+      if(number_item > 99)       to_base36(number_item, citem, 2);
+      else                       sprintf(citem, "%2d", number_item);
+   	strncpy(txmsg->num_item, citem, 2);
+
+      tx_result = send_check_ACKA(sock_fd, send_buf, send_buf_len);
+      // 1'st & 2'nd 송수신 결과 처리 ============================
+      fp = fopen(file_name, "r+");
+      if ( fp != NULL )
       {
-         fwrite("5", sizeof(char), 1, fp);
+         fseek(fp, 0, SEEK_SET);
+         if( tx_result >= 1 && tx_result <= 4 )
+         {  // ACK수신, NACK수신, 응답없음, 서버와연결종료
+            i = '0' + tx_result;
+            fwrite(&i, sizeof(char), 1, fp);
+         }
+         else
+         {
+            fwrite("5", sizeof(char), 1, fp);
+         }
+         fclose(fp);
       }
-      fclose(fp);
    }
+
    return tx_result;
 }
 
 int sendB_tddh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode)
 {
-	int      num, number_item, send_buf_len, tx_result;
-	char     send_buf[2048];
+	int      num, number_item, send_buf_len, tx_result = 0;
+	char     send_buf[20480];
 	char     length[5];
 	char     numbers[3];
 	FILE     *fp = NULL;
@@ -4765,7 +4732,7 @@ int sendB_tddh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode
 	char     count[3] = {0};
 	char     ctdah[3] = {0};
 	char     ctofh[3] = {0};
-	char     citem[2] = {0};
+	char     citem[3] = {0};
 	int      i, j;
 	char     *lines;
 
@@ -4870,43 +4837,52 @@ int sendB_tddh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode
    printf("CLIENTB:item numbers = %d\n", number_item);
    fclose(fp);
 
-   strncpy(txmsg->command, "TDDH", 4);
-   strncpy(txmsg->com_code, tempCom, 7);
-   strncpy(txmsg->smoke_stack, scode, 3);
-   send_buf_len = sizeof(DAILY_CMMD) + (number_item * sizeof(DAILY_ITEM)) + 2;
-   sprintf(length, "%4d", send_buf_len);
-   strncpy(txmsg->total_len, length, 4);
-   strncpy(txmsg->fiv_haf, fivhaf, 3);
-	strncpy(txmsg->date, yyyymmdd, 8);
-	strncpy(txmsg->num_daily, count, 3);
-	strncpy(txmsg->num_tdah, ctdah, 3);
-	strncpy(txmsg->num_tofh, ctofh, 3);
-	strncpy(txmsg->num_item, citem, 2);
-
-   tx_result = send_check_ACKB(sock_fd, send_buf, send_buf_len);
-   // 1'st & 2'nd 송수신 결과 처리 ============================
-   fp = fopen(file_name, "r+");
-   if ( fp != NULL )
+   if(number_item > 0)
    {
-      fseek(fp, 0, SEEK_SET);
-      if( tx_result >= 1 && tx_result <= 4 )
-      {  // ACK수신, NACK수신, 응답없음, 서버와연결종료
-         i = '0' + tx_result;
-         fwrite(&i, sizeof(char), 1, fp);
-      }
-      else
+      strncpy(txmsg->command, "TDDH", 4);
+      strncpy(txmsg->com_code, tempCom, 7);
+      strncpy(txmsg->smoke_stack, scode, 3);
+      send_buf_len = sizeof(DAILY_CMMD) + (number_item * sizeof(DAILY_ITEM)) + 2;
+
+      if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+      else                       sprintf(length, "%4d", send_buf_len);
+      strncpy(txmsg->total_len, length, 4);
+
+      strncpy(txmsg->fiv_haf, fivhaf, 3);
+   	strncpy(txmsg->date, yyyymmdd, 8);
+   	strncpy(txmsg->num_daily, count, 3);
+   	strncpy(txmsg->num_tdah, ctdah, 3);
+   	strncpy(txmsg->num_tofh, ctofh, 3);
+      if(number_item > 99)       to_base36(number_item, citem, 2);
+      else                       sprintf(citem, "%2d", number_item);
+   	strncpy(txmsg->num_item, citem, 2);
+
+      tx_result = send_check_ACKB(sock_fd, send_buf, send_buf_len);
+      // 1'st & 2'nd 송수신 결과 처리 ============================
+      fp = fopen(file_name, "r+");
+      if ( fp != NULL )
       {
-         fwrite("5", sizeof(char), 1, fp);
+         fseek(fp, 0, SEEK_SET);
+         if( tx_result >= 1 && tx_result <= 4 )
+         {  // ACK수신, NACK수신, 응답없음, 서버와연결종료
+            i = '0' + tx_result;
+            fwrite(&i, sizeof(char), 1, fp);
+         }
+         else
+         {
+            fwrite("5", sizeof(char), 1, fp);
+         }
+         fclose(fp);
       }
-      fclose(fp);
    }
+
    return tx_result;
 }
 
 int sendA_tofh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode)
 {
-   int      num, number_item, send_buf_len, tx_result;
-   char     send_buf[2048];
+   int      num, number_item, send_buf_len, tx_result = 0;
+   char     send_buf[20480];
    char     length[5];
    char     numbers[3];
    FILE     *fp = NULL;
@@ -4977,15 +4953,18 @@ int sendA_tofh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode
       strncpy(txmsg->com_code, tempCom, 7);
       strncpy(txmsg->smoke_stack, scode, 3);
       send_buf_len = 4 + 7 + 3 + 4 + 3 + 8 + 3 + (number_item * 4) + 2;
-      sprintf(length, "%4d", send_buf_len);
+
+      if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+      else                       sprintf(length, "%4d", send_buf_len);
       strncpy(txmsg->total_len, length, 4);
+      
       strncpy(txmsg->fiv_haf, fivhaf, 3);
       strncpy(txmsg->date, yyyymmdd, 8);
       sprintf(temp, "%3d", number_item);
       strncpy(count, temp, 3);
       strncpy(txmsg->num_time, count, 3);
 
-      tx_result = send_check_ACKB(sock_fd, send_buf, send_buf_len);
+      tx_result = send_check_ACKA(sock_fd, send_buf, send_buf_len);
       // 1'st & 2'nd 송수신 결과 처리 ============================
       fp = fopen(file_name, "r+");
       if ( fp != NULL )
@@ -5007,10 +4986,10 @@ int sendA_tofh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode
    return tx_result;
 }
 
-int sendB_tofh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode, struct tm *lt)
+int sendB_tofh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode, struct tm *lt, uint8_t t_flag)
 {
    int      num, number_item, send_buf_len, tx_result = 0;
-   char     send_buf[2048];
+   char     send_buf[20480];
    char     length[5];
    char     numbers[3];
    FILE     *fp = NULL;
@@ -5065,7 +5044,7 @@ int sendB_tofh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode
 	
    i = 0;
    #if 1
-   if(TickCFlag == 1)
+   if(t_flag == 1)
    {
       #if 1
       sprintf(temp, "%c%c%c%c-%c%c-%c%c 00:00:00", yyyymmdd[0], yyyymmdd[1], yyyymmdd[2], yyyymmdd[3], yyyymmdd[4], yyyymmdd[5], yyyymmdd[6], yyyymmdd[7]);
@@ -5124,8 +5103,11 @@ int sendB_tofh_from_file(int sock_fd, char *file_name, char *fivhaf, char *scode
       strncpy(txmsg->com_code, tempCom, 7);
       strncpy(txmsg->smoke_stack, scode, 3);
       send_buf_len = 4 + 7 + 3 + 4 + 3 + 8 + 3 + (number_item * 4) + 2;
-      sprintf(length, "%4d", send_buf_len);
+
+      if(send_buf_len > 9999)    to_base36(send_buf_len, length, 4);
+      else                       sprintf(length, "%4d", send_buf_len);
       strncpy(txmsg->total_len, length, 4);
+      
       strncpy(txmsg->fiv_haf, fivhaf, 3);
       strncpy(txmsg->date, yyyymmdd, 8);
       sprintf(temp, "%3d", number_item);
@@ -5465,7 +5447,7 @@ void Check_Channel_Range(void)
 
 void daily_processN(time_t ticks_daily)
 {
-   struct tm  *lt_daily;
+   struct tm  lt_daily;
    struct tm  cur_time;
    uint16_t   dstate = 0;
 
@@ -5490,17 +5472,11 @@ void daily_processN(time_t ticks_daily)
    char              *lines;
    char              *token;
 
-   lt_daily = localtime(&ticks_daily);
-   printf("DAILY:(RCVD):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_daily->tm_year + 1900 - 2000, lt_daily->tm_mon + 1, lt_daily->tm_mday, lt_daily->tm_hour, lt_daily->tm_min, lt_daily->tm_sec);
+   localtime_r(&ticks_daily, &lt_daily);
+   printf("DAILY:(RCVD):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_daily.tm_year + 1900 - 2000, lt_daily.tm_mon + 1, lt_daily.tm_mday, lt_daily.tm_hour, lt_daily.tm_min, lt_daily.tm_sec);
    ticks_daily -= (24 * 60 * 60);
-   lt_daily = localtime(&ticks_daily);
-   cur_time.tm_year = lt_daily->tm_year;
-   cur_time.tm_mon  = lt_daily->tm_mon;
-   cur_time.tm_mday = lt_daily->tm_mday;
-   cur_time.tm_hour = lt_daily->tm_hour;
-   cur_time.tm_min  = lt_daily->tm_min;
-   cur_time.tm_sec  = lt_daily->tm_sec;
-   printf("DAILY:(BACK):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_daily->tm_year + 1900 - 2000, lt_daily->tm_mon + 1, lt_daily->tm_mday, lt_daily->tm_hour, lt_daily->tm_min, lt_daily->tm_sec);
+   localtime_r(&ticks_daily, &cur_time);
+   printf("DAILY:(BACK):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", cur_time.tm_year + 1900 - 2000, cur_time.tm_mon + 1, cur_time.tm_mday, cur_time.tm_hour, cur_time.tm_min, cur_time.tm_sec);
 
    for(idx = 0;  idx < MAX_SS;  idx++)
    {
@@ -5755,7 +5731,7 @@ void daily_processN(time_t ticks_daily)
 }
 void daily_process(time_t ticks_daily)
 {
-   struct tm  *lt_daily;
+   struct tm  lt_daily;
    struct tm  cur_time;
    uint16_t   dstate = 0;
 
@@ -5786,17 +5762,11 @@ void daily_process(time_t ticks_daily)
       return;
    }
 
-   lt_daily = localtime(&ticks_daily);
-   printf("DAILY:(RCVD):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_daily->tm_year + 1900 - 2000, lt_daily->tm_mon + 1, lt_daily->tm_mday, lt_daily->tm_hour, lt_daily->tm_min, lt_daily->tm_sec);
+   localtime_r(&ticks_daily, &lt_daily);
+   printf("DAILY:(RCVD):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_daily.tm_year + 1900 - 2000, lt_daily.tm_mon + 1, lt_daily.tm_mday, lt_daily.tm_hour, lt_daily.tm_min, lt_daily.tm_sec);
    ticks_daily -= (24 * 60 * 60);
-   lt_daily = localtime(&ticks_daily);
-   cur_time.tm_year = lt_daily->tm_year;
-   cur_time.tm_mon  = lt_daily->tm_mon;
-   cur_time.tm_mday = lt_daily->tm_mday;
-   cur_time.tm_hour = lt_daily->tm_hour;
-   cur_time.tm_min  = lt_daily->tm_min;
-   cur_time.tm_sec  = lt_daily->tm_sec;
-   printf("DAILY:(BACK):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_daily->tm_year + 1900 - 2000, lt_daily->tm_mon + 1, lt_daily->tm_mday, lt_daily->tm_hour, lt_daily->tm_min, lt_daily->tm_sec);
+   localtime_r(&ticks_daily, &cur_time);
+   printf("DAILY:(BACK):%02d-%02d-%02d %02d:%02d:%02d(KST)\n", cur_time.tm_year + 1900 - 2000, cur_time.tm_mon + 1, cur_time.tm_mday, cur_time.tm_hour, cur_time.tm_min, cur_time.tm_sec);
 
    for(idx = 0;  idx < MAX_SS;  idx++)
    {
@@ -6108,8 +6078,9 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
 
    int         i, j, k, ch, idx, ret;
 
-   REPORTDATA  *M5Data;
-   REPORTDATA  *M30Data;
+   REPORTDATAINT  *M5Data;
+   REPORTDATAINT  *M30Data;
+
    STATUSData  *M5Status;
    STATUSData  *M30Status;
    ChimneyData *CData;
@@ -6119,18 +6090,13 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
    FILE        *fp = NULL;
    char        temp[128] = {0};
 
-   lt_make = localtime(&tick1);
-   curtime.tm_year = lt_make->tm_year;
-   curtime.tm_mon  = lt_make->tm_mon;
-   curtime.tm_mday = lt_make->tm_mday;
-   curtime.tm_hour = lt_make->tm_hour;
-   curtime.tm_min  = lt_make->tm_min;
-   curtime.tm_sec  = lt_make->tm_sec;
+   localtime_r(&tick1, &curtime);
+   //printf("CLIENTA:Data5min:%04d-%02d-%02d %02d:%02d:%02d\n", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday, curtime.tm_hour, curtime.tm_min - 4, curtime.tm_sec);
 
    if ( (curtime.tm_min % 5) == 4 ) // 4,9,14,19,24,29,34,39,44,49,54,59 분
    {
       // 전원단절구간자료 생성 (5분자료, 30분자료)
-      printf("CLIENTA:START:Creat Data5min:%04d-%02d-%02d %02d:%02d:%02d\n", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday, curtime.tm_hour, curtime.tm_min - 4, curtime.tm_sec);
+      printf("CLIENTA2:Data5min:%04d-%02d-%02d %02d:%02d:%02d\n", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday, curtime.tm_hour, curtime.tm_min - 4, curtime.tm_sec);
       i = curtime.tm_mon + 1 - 1;
       j = curtime.tm_mday - 1;
       k = Calc_0_287(curtime.tm_hour, curtime.tm_min - 4);
@@ -6141,8 +6107,9 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
          if(strcmp(tempSmoke[idx], "null") == 0)
             continue;
 
+         k = Calc_0_287(curtime.tm_hour, curtime.tm_min - 4);
          CData = &ChimData[idx];
-         M5Data = &data5minA;
+         M5Data = &data5minIntA;
          if(tick2 > (tick1-300) && dtype == 0) 
          {
             if(transmode[0] == 0 && TransTime[0] == 9999)   M5Data->Process = '1';
@@ -6180,31 +6147,34 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
             }
          }
    
-         ret = 0;
-         for(ch = 0;  ch < 4;  ch++)
+         for(k = 0;  k < eTransNum[idx];  k++)
          {
-            if(E5Min[idx][(curtime.tm_min%30) / 5].Trans[ch] & 0x80)
+            ret = 0;
+            for(ch = 0;  ch < 4;  ch++)
             {
-               ret = 1;
-               break;
+               if(E5MinInt[idx][k][(curtime.tm_min%30) / 5].Trans[ch] & 0x80)
+               {
+                  ret = 1;
+                  break;
+               }
             }
-         }
-         if(ret == 1)
-         {
-            M5Status = &E5Min[idx][(curtime.tm_min%30) / 5].Status;
-            if(M5Status->State == 4 || M5Status->State == 2)   M5Status->Value = 0;
-   
-            if(M5Status->FacCode[0]  == 'E') strncpy(M5Data->EItem[idx].Fcode, M5Status->FacCode, 5);
-            else                             strncpy(M5Data->EItem[idx].Fcode, "     ", 5);
-            if(M5Status->PFacCode[0] == 'E' || M5Status->PFacCode[0] == 'P' || M5Status->PFacCode[0] == 'F')
-               strncpy(M5Data->EItem[idx].Pcode, M5Status->PFacCode, 5);
-            else
-               strncpy(M5Data->EItem[idx].Pcode, "     ", 5);
-            sprintf(M5Data->EItem[idx].Mvalue, "%6.2f", ((double)M5Status->Value / 10.0));
-            M5Data->EItem[idx].Icode = 'A';                           // 측정항목
-            M5Data->EItem[idx].Dstate = M5Status->State + '0';        // 자료상태 : 전원단절
-            M5Data->EItem[idx].Rstate = '0';                          // 가동상태 : 미가동
-            M5Data->EItem[idx].Pstate = '1';                          // 방지시설정상여부 : 정상
+            if(ret == 1)
+            {
+               M5Status = &E5MinInt[idx][k][(curtime.tm_min%30) / 5].Status;
+               if(M5Status->State == 4 || M5Status->State == 2)   M5Status->Value = 0;
+      
+               if(M5Status->FacCode[0]  == 'E') strncpy(M5Data->EItem[idx][k].Fcode, M5Status->FacCode, 5);
+               else                             strncpy(M5Data->EItem[idx][k].Fcode, "     ", 5);
+               if(M5Status->PFacCode[0] == 'E' || M5Status->PFacCode[0] == 'P' || M5Status->PFacCode[0] == 'F')
+                  strncpy(M5Data->EItem[idx][k].Pcode, M5Status->PFacCode, 5);
+               else
+                  strncpy(M5Data->EItem[idx][k].Pcode, "     ", 5);
+               sprintf(M5Data->EItem[idx][k].Mvalue, "%6.2f", ((double)M5Status->Value / 10.0));
+               M5Data->EItem[idx][k].Icode = 'A';                           // 측정항목
+               M5Data->EItem[idx][k].Dstate = M5Status->State + '0';        // 자료상태 : 전원단절
+               M5Data->EItem[idx][k].Rstate = '0';                          // 가동상태 : 미가동
+               M5Data->EItem[idx][k].Pstate = '1';                          // 방지시설정상여부 : 정상
+            }
          }
    
          ret = 0;
@@ -6230,32 +6200,36 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
             M5Data->FItem[idx].Rstate = '0';                          // 가동상태 : 미가동
             M5Data->FItem[idx].Pstate = '3';                          // 방지시설정상여부 : 정상
          }
-   
-         ret = 0;
-         for(ch = 0;  ch < 4;  ch++)
+
+         for(k = 0;  k < TransNum[idx];  k++)
          {
-            if(P5Min[idx][(curtime.tm_min%30) / 5].Trans[ch] & 0x80)
+            ret = 0;
+            for(ch = 0;  ch < 4;  ch++)
             {
-               ret = 1;
-               break;
+               if(P5MinInt[idx][k][(curtime.tm_min%30) / 5].Trans[ch] & 0x80)
+               {
+                  ret = 1;
+                  break;
+               }
             }
-         }
-         
-         if(ret == 1)
-         {
-            M5Status = &P5Min[idx][(curtime.tm_min%30) / 5].Status;
-            if(M5Status->State == 4 || M5Status->State == 2)   M5Status->Value = 0;
-         
-            if(M5Status->FacCode[0]  == 'P') strncpy(M5Data->PItem[idx].Fcode, M5Status->FacCode, 5);
-            else                             strncpy(M5Data->PItem[idx].Fcode, "     ", 5);
-            strncpy(M5Data->PItem[idx].Pcode, "     ", 5);
-            sprintf(M5Data->PItem[idx].Mvalue, "%6.2f", ((double)M5Status->Value / 10.0));
-            M5Data->PItem[idx].Icode = 'A';                           // 측정항목
-            M5Data->PItem[idx].Dstate = M5Status->State + '0';        // 자료상태 : 전원단절
-            M5Data->PItem[idx].Rstate = '0';                          // 가동상태 : 미가동
-            M5Data->PItem[idx].Pstate = '3';                          // 방지시설정상여부 : 정상
-         }
-   
+            
+            if(ret == 1)
+            {
+               M5Status = &P5MinInt[idx][k][(curtime.tm_min%30) / 5].Status;
+               if(M5Status->State == 4 || M5Status->State == 2)   M5Status->Value = 0;
+            
+               if(M5Status->FacCode[0]  == 'P') strncpy(M5Data->PItem[idx][k].Fcode, M5Status->FacCode, 5);
+               else                             strncpy(M5Data->PItem[idx][k].Fcode, "     ", 5);
+               strncpy(M5Data->PItem[idx][k].Pcode, "     ", 5);
+               sprintf(M5Data->PItem[idx][k].Mvalue, "%6.2f", ((double)M5Status->Value / 10.0));
+               M5Data->PItem[idx][k].Icode = 'A';                           // 측정항목
+               M5Data->PItem[idx][k].Dstate = M5Status->State + '0';        // 자료상태 : 전원단절
+               M5Data->PItem[idx][k].Rstate = '0';                          // 가동상태 : 미가동
+               M5Data->PItem[idx][k].Pstate = '3';                          // 방지시설정상여부 : 정상
+            }
+         }   
+
+         k = Calc_0_287(curtime.tm_hour, curtime.tm_min - 4);
          sprintf(filename, "%s/saveF/%02d/%02d/%03d.txt", DataPath[idx], curtime.tm_mon + 1, curtime.tm_mday, k);
          fp = fopen(filename, "w");
          if ( fp != NULL )
@@ -6300,27 +6274,30 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
                }
             }
    
-            ret = 0;
-            for(ch = 0;  ch < 4;  ch++)
+            for(k = 0;  k < eTransNum[idx];  k++)
             {
-               if(E5Min[idx][(curtime.tm_min%30) / 5].Trans[ch] & 0x80)
+               ret = 0;
+               for(ch = 0;  ch < 4;  ch++)
                {
-                  ret = 1;
-                  break;
+                  if(E5MinInt[idx][k][(curtime.tm_min%30) / 5].Trans[ch] & 0x80)
+                  {
+                     ret = 1;
+                     break;
+                  }
                }
-            }
-            if(ret == 1)
-            {
-               char  temp1[10], temp2[10];
-               
-               memset(temp, 0, sizeof(temp));
-               memset(temp1, 0, sizeof(temp1));
-               memset(temp2, 0, sizeof(temp2));
-               strncpy(temp1, M5Data->EItem[idx].Fcode, 5);
-               strncpy(temp2, M5Data->EItem[idx].Pcode, 5);
-               sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", temp1, temp2, M5Data->EItem[idx].Mvalue, M5Data->EItem[idx].Icode,
-                       M5Data->EItem[idx].Dstate, M5Data->EItem[idx].Rstate, M5Data->EItem[idx].Pstate);
-               fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+               if(ret == 1)
+               {
+                  char  temp1[10], temp2[10];
+                  
+                  memset(temp, 0, sizeof(temp));
+                  memset(temp1, 0, sizeof(temp1));
+                  memset(temp2, 0, sizeof(temp2));
+                  strncpy(temp1, M5Data->EItem[idx][k].Fcode, 5);
+                  strncpy(temp2, M5Data->EItem[idx][k].Pcode, 5);
+                  sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", temp1, temp2, M5Data->EItem[idx][k].Mvalue, M5Data->EItem[idx][k].Icode,
+                          M5Data->EItem[idx][k].Dstate, M5Data->EItem[idx][k].Rstate, M5Data->EItem[idx][k].Pstate);
+                  fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+               }
             }
    
             ret = 0;
@@ -6346,34 +6323,39 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
                fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
             }
    
-            ret = 0;
-            for(ch = 0;  ch < 4;  ch++)
+            for(k = 0;  k < TransNum[idx];  k++)
             {
-               if(P5Min[idx][(curtime.tm_min%30) / 5].Trans[ch] & 0x80)
+               ret = 0;
+               for(ch = 0;  ch < 4;  ch++)
                {
-                  ret = 1;
-                  break;
+                  if(P5MinInt[idx][k][(curtime.tm_min%30) / 5].Trans[ch] & 0x80)
+                  {
+                     ret = 1;
+                     break;
+                  }
                }
-            }
-            if(ret == 1)
-            {
-               char  temp1[10], temp2[10];
-               
-               memset(temp, 0, sizeof(temp));
-               memset(temp1, 0, sizeof(temp1));
-               memset(temp2, 0, sizeof(temp2));
-               strncpy(temp1, M5Data->PItem[idx].Fcode, 5);
-               strncpy(temp2, M5Data->PItem[idx].Pcode, 5);
-               sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", temp1, temp2, M5Data->PItem[idx].Mvalue, M5Data->PItem[idx].Icode,
-                       M5Data->PItem[idx].Dstate, M5Data->PItem[idx].Rstate, M5Data->PItem[idx].Pstate);
-               fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+               if(ret == 1)
+               {
+                  char  temp1[10], temp2[10];
+                  
+                  memset(temp, 0, sizeof(temp));
+                  memset(temp1, 0, sizeof(temp1));
+                  memset(temp2, 0, sizeof(temp2));
+                  strncpy(temp1, M5Data->PItem[idx][k].Fcode, 5);
+                  strncpy(temp2, M5Data->PItem[idx][k].Pcode, 5);
+                  sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", temp1, temp2, M5Data->PItem[idx][k].Mvalue, M5Data->PItem[idx][k].Icode,
+                          M5Data->PItem[idx][k].Dstate, M5Data->PItem[idx][k].Rstate, M5Data->PItem[idx][k].Pstate);
+                  fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+               }
             }
             fclose(fp);
          }
    
-         if(dtype == 0)
+         if(tick2 < (tick1-300) && dtype == 0) 
+         //if(dtype == 0)
          {
-            printf("CLIENTA:START:Creat tofhFIV:%04d-%02d-%02d %02d:%02d:%02d\n", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday, curtime.tm_hour, curtime.tm_min - 4, curtime.tm_sec);
+            k = Calc_0_287(curtime.tm_hour, curtime.tm_min - 4);
+            //printf("CLIENTA:START:Creat tofhFIV:%04d-%02d-%02d %02d:%02d:%02d\n", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday, curtime.tm_hour, curtime.tm_min - 4, curtime.tm_sec);
             tofhFIV[idx][i][j].Process = '0';
             sprintf(tofhFIV[idx][i][j].Year, "%04d%02d%02d", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday);
             if(strncmp(tofhFIV[idx][i][j].Data[k].Time, "HHMM", 4) == 0)
@@ -6405,7 +6387,7 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
             j = curtime.tm_mday - 1;
             k = Calc_0_47(curtime.tm_hour, curtime.tm_min - 29);
             make_30min_data();
-            M30Data = &data30minA;
+            M30Data = &data30minIntA;
             if(tick2 > (tick1-1800) && dtype == 0)
             {
                if(transmode[0] == 2 && TransTime[0] == 9999)   M30Data->Process = '1';
@@ -6448,33 +6430,36 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
                   //M30Data->Item[ch].Pstate = (char)(M30Status->PStatus + '0');     // 방지시설정상여부
                }
             }
-   
-            ret = 0;
-            for(ch = 0;  ch < 4;  ch++)
+
+            for(k = 0;  k < eTransNum[idx];  k++)
             {
-               if(E30Min[idx].Trans[ch] & 0x80)
+               ret = 0;
+               for(ch = 0;  ch < 4;  ch++)
                {
-                  ret = 1;
-                  break;
+                  if(E30MinInt[idx][k].Trans[ch] & 0x80)
+                  {
+                     ret = 1;
+                     break;
+                  }
                }
-            }
-            if(ret == 1)
-            {
-               M30Status = &E30Min[idx].Status;
-               if(M30Status->State == 4 || M30Status->State == 2) M30Status->Value = 0;
-               if ( M30Status->State != 0xFF && M30Status->Operation != 0xFF )  // ADC채널정보의 측정항목 (0:사용안함) 배제
+               if(ret == 1)
                {
-                  if(M30Status->FacCode[0]  == 'E')   strncpy(M30Data->EItem[idx].Fcode, M30Status->FacCode, 5);
-                  else                                strncpy(M30Data->EItem[idx].Fcode, "     ", 5);
-                  if(M30Status->PFacCode[0] == 'E' || M30Status->PFacCode[0] == 'P' || M30Status->PFacCode[0] == 'F')
-                     strncpy(M30Data->EItem[idx].Pcode, M30Status->PFacCode, 5);
-                  else
-                     strncpy(M30Data->EItem[idx].Pcode, "     ", 5);
-                  sprintf(M30Data->EItem[idx].Mvalue, "%6.2f", ((double)M30Status->Value / 10.0));
-                  M30Data->EItem[idx].Icode = 'A';                                   // 측정항목
-                  M30Data->EItem[idx].Dstate = (char)(M30Status->State + '0');       // 자료상태
-                  M30Data->EItem[idx].Rstate = (char)(M30Status->Operation + '0');   // 가동상태
-                  M30Data->EItem[idx].Pstate = (char)(M30Status->PStatus + '0');     // 방지시설정상여부
+                  M30Status = &E30MinInt[idx][k].Status;
+                  if(M30Status->State == 4 || M30Status->State == 2) M30Status->Value = 0;
+                  if ( M30Status->State != 0xFF && M30Status->Operation != 0xFF )  // ADC채널정보의 측정항목 (0:사용안함) 배제
+                  {
+                     if(M30Status->FacCode[0]  == 'E')   strncpy(M30Data->EItem[idx][k].Fcode, M30Status->FacCode, 5);
+                     else                                strncpy(M30Data->EItem[idx][k].Fcode, "     ", 5);
+                     if(M30Status->PFacCode[0] == 'E' || M30Status->PFacCode[0] == 'P' || M30Status->PFacCode[0] == 'F')
+                        strncpy(M30Data->EItem[idx][k].Pcode, M30Status->PFacCode, 5);
+                     else
+                        strncpy(M30Data->EItem[idx][k].Pcode, "     ", 5);
+                     sprintf(M30Data->EItem[idx][k].Mvalue, "%6.2f", ((double)M30Status->Value / 10.0));
+                     M30Data->EItem[idx][k].Icode = 'A';                                   // 측정항목
+                     M30Data->EItem[idx][k].Dstate = (char)(M30Status->State + '0');       // 자료상태
+                     M30Data->EItem[idx][k].Rstate = (char)(M30Status->Operation + '0');   // 가동상태
+                     M30Data->EItem[idx][k].Pstate = (char)(M30Status->PStatus + '0');     // 방지시설정상여부
+                  }
                }
             }
          
@@ -6503,33 +6488,37 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
                   M30Data->FItem[idx].Pstate = (char)(M30Status->PStatus + '0');     // 방지시설정상여부
                }
             }
-   
-            ret = 0;
-            for(ch = 0;  ch < 4;  ch++)
+
+            for(k = 0;  k < TransNum[idx];  k++)
             {
-               if(P30Min[idx].Trans[ch] & 0x80)
+               ret = 0;
+               for(ch = 0;  ch < 4;  ch++)
                {
-                  ret = 1;
-                  break;
+                  if(P30MinInt[idx][k].Trans[ch] & 0x80)
+                  {
+                     ret = 1;
+                     break;
+                  }
                }
-            }
-            if(ret == 1)
-            {
-               M30Status = &P30Min[idx].Status;
-               if(M30Status->State == 4 || M30Status->State == 2) M30Status->Value = 0;
-               if ( M30Status->State != 0xFF && M30Status->Operation != 0xFF )  // ADC채널정보의 측정항목 (0:사용안함) 배제
+               if(ret == 1)
                {
-                  if(M30Status->FacCode[0]  == 'P')   strncpy(M30Data->PItem[idx].Fcode, M30Status->FacCode, 5);
-                  else                                strncpy(M30Data->PItem[idx].Fcode, "     ", 5);
-                  strncpy(M30Data->PItem[idx].Pcode, "     ", 5);
-                  sprintf(M30Data->PItem[idx].Mvalue, "%6.2f", ((double)M30Status->Value / 10.0));
-                  M30Data->PItem[idx].Icode = 'A';                                   // 측정항목
-                  M30Data->PItem[idx].Dstate = (char)(M30Status->State + '0');       // 자료상태
-                  M30Data->PItem[idx].Rstate = (char)(M30Status->Operation + '0');   // 가동상태
-                  M30Data->PItem[idx].Pstate = (char)(M30Status->PStatus + '0');     // 방지시설정상여부
+                  M30Status = &P30MinInt[idx][k].Status;
+                  if(M30Status->State == 4 || M30Status->State == 2) M30Status->Value = 0;
+                  if ( M30Status->State != 0xFF && M30Status->Operation != 0xFF )  // ADC채널정보의 측정항목 (0:사용안함) 배제
+                  {
+                     if(M30Status->FacCode[0]  == 'P')   strncpy(M30Data->PItem[idx][k].Fcode, M30Status->FacCode, 5);
+                     else                                strncpy(M30Data->PItem[idx][k].Fcode, "     ", 5);
+                     strncpy(M30Data->PItem[idx][k].Pcode, "     ", 5);
+                     sprintf(M30Data->PItem[idx][k].Mvalue, "%6.2f", ((double)M30Status->Value / 10.0));
+                     M30Data->PItem[idx][k].Icode = 'A';                                   // 측정항목
+                     M30Data->PItem[idx][k].Dstate = (char)(M30Status->State + '0');       // 자료상태
+                     M30Data->PItem[idx][k].Rstate = (char)(M30Status->Operation + '0');   // 가동상태
+                     M30Data->PItem[idx][k].Pstate = (char)(M30Status->PStatus + '0');     // 방지시설정상여부
+                  }
                }
             }
 
+            k = Calc_0_47(curtime.tm_hour, curtime.tm_min - 29);
             sprintf(filename, "%s/saveH/%02d/%02d/%03d.txt", DataPath[idx], curtime.tm_mon + 1, curtime.tm_mday, k);
             fp = fopen(filename, "w");
             if ( fp != NULL )
@@ -6575,27 +6564,30 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
                   }
                }
    
-               ret = 0;
-               for(ch = 0;  ch < 4;  ch++)
+               for(k = 0;  k < eTransNum[idx];  k++)
                {
-                  if(E30Min[idx].Trans[ch] & 0x80)
+                  ret = 0;
+                  for(ch = 0;  ch < 4;  ch++)
                   {
-                     ret = 1;
-                     break;
+                     if(E30MinInt[idx][k].Trans[ch] & 0x80)
+                     {
+                        ret = 1;
+                        break;
+                     }
                   }
-               }
-               if(ret == 1)
-               {
-                  char  temp1[10], temp2[10];
-                  
-                  memset(temp, 0, sizeof(temp));
-                  memset(temp1, 0, sizeof(temp1));
-                  memset(temp2, 0, sizeof(temp2));
-                  strncpy(temp1, M30Data->EItem[idx].Fcode, 5);
-                  strncpy(temp2, M30Data->EItem[idx].Pcode, 5);
-                  sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", temp1, temp2, M30Data->EItem[idx].Mvalue, M30Data->EItem[idx].Icode,
-                          M30Data->EItem[idx].Dstate, M30Data->EItem[idx].Rstate, M30Data->EItem[idx].Pstate);
-                  fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+                  if(ret == 1)
+                  {
+                     char  temp1[10], temp2[10];
+                     
+                     memset(temp, 0, sizeof(temp));
+                     memset(temp1, 0, sizeof(temp1));
+                     memset(temp2, 0, sizeof(temp2));
+                     strncpy(temp1, M30Data->EItem[idx][k].Fcode, 5);
+                     strncpy(temp2, M30Data->EItem[idx][k].Pcode, 5);
+                     sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", temp1, temp2, M30Data->EItem[idx][k].Mvalue, M30Data->EItem[idx][k].Icode,
+                             M30Data->EItem[idx][k].Dstate, M30Data->EItem[idx][k].Rstate, M30Data->EItem[idx][k].Pstate);
+                     fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+                  }
                }
                
                ret = 0;
@@ -6621,34 +6613,39 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
                   fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
                }
                
-               ret = 0;
-               for(ch = 0;  ch < 4;  ch++)
+               for(k = 0;  k < TransNum[idx];  k++)
                {
-                  if(P30Min[idx].Trans[ch] & 0x80)
+                  ret = 0;
+                  for(ch = 0;  ch < 4;  ch++)
                   {
-                     ret = 1;
-                     break;
+                     if(P30MinInt[idx][k].Trans[ch] & 0x80)
+                     {
+                        ret = 1;
+                        break;
+                     }
                   }
-               }
-               if(ret == 1)
-               {
-                  char  temp1[10], temp2[10];
-                  
-                  memset(temp, 0, sizeof(temp));
-                  memset(temp1, 0, sizeof(temp1));
-                  memset(temp2, 0, sizeof(temp2));
-                  strncpy(temp1, M30Data->PItem[idx].Fcode, 5);
-                  strncpy(temp2, M30Data->PItem[idx].Pcode, 5);
-                  sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", temp1, temp2, M30Data->PItem[idx].Mvalue, M30Data->PItem[idx].Icode,
-                          M30Data->PItem[idx].Dstate, M30Data->PItem[idx].Rstate, M30Data->PItem[idx].Pstate);
-                  fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+                  if(ret == 1)
+                  {
+                     char  temp1[10], temp2[10];
+                     
+                     memset(temp, 0, sizeof(temp));
+                     memset(temp1, 0, sizeof(temp1));
+                     memset(temp2, 0, sizeof(temp2));
+                     strncpy(temp1, M30Data->PItem[idx][k].Fcode, 5);
+                     strncpy(temp2, M30Data->PItem[idx][k].Pcode, 5);
+                     sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", temp1, temp2, M30Data->PItem[idx][k].Mvalue, M30Data->PItem[idx][k].Icode,
+                             M30Data->PItem[idx][k].Dstate, M30Data->PItem[idx][k].Rstate, M30Data->PItem[idx][k].Pstate);
+                     fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+                  }
                }
                fclose(fp);
             }
    
-            if(dtype == 0)
+            if(tick2 < (tick1-1800) && dtype == 0) 
+            //if(dtype == 0)
             {
-               printf("CLIENTA:START:Creat tofhHAF:%04d-%02d-%02d %02d:%02d:%02d\n", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday, curtime.tm_hour, curtime.tm_min - 29, curtime.tm_sec);
+               k = Calc_0_47(curtime.tm_hour, curtime.tm_min - 29);
+               //printf("CLIENTA:START:Creat tofhHAF:%04d-%02d-%02d %02d:%02d:%02d\n", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday, curtime.tm_hour, curtime.tm_min - 29, curtime.tm_sec);
                tofhHAF[idx][i][j].Process = '0';
                sprintf(tofhHAF[idx][i][j].Year, "%04d%02d%02d", curtime.tm_year + 1900, curtime.tm_mon + 1, curtime.tm_mday);
                if(strncmp(tofhHAF[idx][i][j].Data[k].Time, "HHMM", 4) == 0)
@@ -6674,7 +6671,8 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
             }
          }
       }
-   
+
+      #if 0
       fp = fopen("/alive/datetime.txt", "w");
       if ( fp != NULL )
       {
@@ -6691,6 +6689,7 @@ Make_PowerCut_DataN(time_t tick1, time_t tick2, int dtype)
          fprintf(fp, "%s\n", temp);
          fclose(fp);
       }
+      #endif
    }
 }
 
@@ -6713,13 +6712,7 @@ Make_PowerCut_Data(time_t tick1, time_t tick2, int dtype)
    FILE        *fp = NULL;
    char        temp[128] = {0};
 
-   lt_make = localtime(&tick1);
-   curtime.tm_year = lt_make->tm_year;
-   curtime.tm_mon  = lt_make->tm_mon;
-   curtime.tm_mday = lt_make->tm_mday;
-   curtime.tm_hour = lt_make->tm_hour;
-   curtime.tm_min  = lt_make->tm_min;
-   curtime.tm_sec  = lt_make->tm_sec;
+   localtime_r(&tick1, &curtime);
 
    if ( (curtime.tm_min % 5) == 4 ) // 4,9,14,19,24,29,34,39,44,49,54,59 분
    {
@@ -7244,7 +7237,8 @@ Make_PowerCut_Data(time_t tick1, time_t tick2, int dtype)
             }
          }
       }
-   
+
+      #if 0   
       fp = fopen("/alive/datetime.txt", "w");
       if ( fp != NULL )
       {
@@ -7261,12 +7255,13 @@ Make_PowerCut_Data(time_t tick1, time_t tick2, int dtype)
          fprintf(fp, "%s\n", temp);
          fclose(fp);
       }
+      #endif
    }
 }
 
 void *tcp_clientA(void *argument)
 {
-   struct tm  *lt_clientA;
+   struct tm  lt_clientA;
    time_t     ticks_clientA;
 
    struct tm  *lt_make;
@@ -7305,6 +7300,7 @@ void *tcp_clientA(void *argument)
       printf("Client_A recive fifo for write open error:%d\n", errno);
       exit(1);
    }
+   printf("Client_A is running.\n");
    #if 0
    FD_ZERO(&readfds);
    FD_SET(clienta_fd, &readfds);
@@ -7343,8 +7339,8 @@ void *tcp_clientA(void *argument)
             // 5분자료 전송 시작
             //---------------------------------------------------------------------------------------------------------------------------------------------------
             ticks_clientA = time(NULL) + TIMEGAP;	// (KST)
-            lt_clientA = localtime(&ticks_clientA);
-            printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA->tm_year + 1900 - 2000, lt_clientA->tm_mon + 1, lt_clientA->tm_mday, lt_clientA->tm_hour, lt_clientA->tm_min, lt_clientA->tm_sec);
+            localtime_r(&ticks_clientA, &lt_clientA);
+            printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA.tm_year + 1900 - 2000, lt_clientA.tm_mon + 1, lt_clientA.tm_mday, lt_clientA.tm_hour, lt_clientA.tm_min, lt_clientA.tm_sec);
 
             sockfd = socket(AF_INET, SOCK_STREAM, 0);
             if ( sockfd != -1 )
@@ -7400,8 +7396,8 @@ void *tcp_clientA(void *argument)
                // 30분자료 전송 시작
                //---------------------------------------------------------------------------------------------------------------------------------------------------
                ticks_clientA = time(NULL) + TIMEGAP;	// (KST)
-               lt_clientA = localtime(&ticks_clientA);
-               printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA->tm_year + 1900 - 2000, lt_clientA->tm_mon + 1, lt_clientA->tm_mday, lt_clientA->tm_hour, lt_clientA->tm_min, lt_clientA->tm_sec);
+               localtime_r(&ticks_clientA, &lt_clientA);
+               printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA.tm_year + 1900 - 2000, lt_clientA.tm_mon + 1, lt_clientA.tm_mday, lt_clientA.tm_hour, lt_clientA.tm_min, lt_clientA.tm_sec);
 
                sockfd = socket(AF_INET, SOCK_STREAM, 0);
                if ( sockfd != -1 )
@@ -7451,8 +7447,8 @@ void *tcp_clientA(void *argument)
             if ( transmode[cmd.sscode] == 0 )	// transmode ==> 0:30분자료, 1:5분/30분자료, 2:5분자료
             {
                ticks_clientA = time(NULL) + TIMEGAP;  // (KST)
-               lt_clientA = localtime(&ticks_clientA);
-               printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA->tm_year + 1900 - 2000, lt_clientA->tm_mon + 1, lt_clientA->tm_mday, lt_clientA->tm_hour, lt_clientA->tm_min, lt_clientA->tm_sec);
+               localtime_r(&ticks_clientA, &lt_clientA);
+               printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA.tm_year + 1900 - 2000, lt_clientA.tm_mon + 1, lt_clientA.tm_mday, lt_clientA.tm_hour, lt_clientA.tm_min, lt_clientA.tm_sec);
 
                //---------------------------------------------------------------------------------------------------------------------------------------------------
                // 30분자료 전송 시작
@@ -7616,8 +7612,8 @@ void *tcp_clientA(void *argument)
             // 일일마감 30분자료 전송 시작
             //---------------------------------------------------------------------------------------------------------------------------------------------------
             ticks_clientA = time(NULL) + TIMEGAP;	// (KST)
-            lt_clientA = localtime(&ticks_clientA);
-            printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA->tm_year + 1900 - 2000, lt_clientA->tm_mon + 1, lt_clientA->tm_mday, lt_clientA->tm_hour, lt_clientA->tm_min, lt_clientA->tm_sec);
+            localtime_r(&ticks_clientA, &lt_clientA);
+            printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA.tm_year + 1900 - 2000, lt_clientA.tm_mon + 1, lt_clientA.tm_mday, lt_clientA.tm_hour, lt_clientA.tm_min, lt_clientA.tm_sec);
 
             sockfd = socket(AF_INET, SOCK_STREAM, 0);
             if ( sockfd != -1 )
@@ -7707,8 +7703,8 @@ void *tcp_clientA(void *argument)
             // 일일마감 5분자료 전송 시작
             //---------------------------------------------------------------------------------------------------------------------------------------------------
             ticks_clientA = time(NULL) + TIMEGAP;	// (KST)
-            lt_clientA = localtime(&ticks_clientA);
-            printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA->tm_year + 1900 - 2000, lt_clientA->tm_mon + 1, lt_clientA->tm_mday, lt_clientA->tm_hour, lt_clientA->tm_min, lt_clientA->tm_sec);
+            localtime_r(&ticks_clientA, &lt_clientA);
+            printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA.tm_year + 1900 - 2000, lt_clientA.tm_mon + 1, lt_clientA.tm_mday, lt_clientA.tm_hour, lt_clientA.tm_min, lt_clientA.tm_sec);
 
             sockfd = socket(AF_INET, SOCK_STREAM, 0);
             if ( sockfd != -1 )
@@ -7755,8 +7751,8 @@ void *tcp_clientA(void *argument)
             // 일일마감 30분자료 전송 시작
             //---------------------------------------------------------------------------------------------------------------------------------------------------
             ticks_clientA = time(NULL) + TIMEGAP;	// (KST)
-            lt_clientA = localtime(&ticks_clientA);
-            printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA->tm_year + 1900 - 2000, lt_clientA->tm_mon + 1, lt_clientA->tm_mday, lt_clientA->tm_hour, lt_clientA->tm_min, lt_clientA->tm_sec);
+            localtime_r(&ticks_clientA, &lt_clientA);
+            printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA.tm_year + 1900 - 2000, lt_clientA.tm_mon + 1, lt_clientA.tm_mday, lt_clientA.tm_hour, lt_clientA.tm_min, lt_clientA.tm_sec);
 
             sockfd = socket(AF_INET, SOCK_STREAM, 0);
             if ( sockfd != -1 )
@@ -7886,8 +7882,8 @@ void *tcp_clientA(void *argument)
             // 일일마감 5분자료 전송 시작
             //---------------------------------------------------------------------------------------------------------------------------------------------------
             ticks_clientA = time(NULL) + TIMEGAP;	// (KST)
-            lt_clientA = localtime(&ticks_clientA);
-            printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA->tm_year + 1900 - 2000, lt_clientA->tm_mon + 1, lt_clientA->tm_mday, lt_clientA->tm_hour, lt_clientA->tm_min, lt_clientA->tm_sec);
+            localtime_r(&ticks_clientA, &lt_clientA);
+            printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA.tm_year + 1900 - 2000, lt_clientA.tm_mon + 1, lt_clientA.tm_mday, lt_clientA.tm_hour, lt_clientA.tm_min, lt_clientA.tm_sec);
 
             sockfd = socket(AF_INET, SOCK_STREAM, 0);
             if ( sockfd != -1 )
@@ -7980,8 +7976,8 @@ void *tcp_clientA(void *argument)
       {
          printf("CLIENTA:서버시간 조회요청 알림!\n");
          ticks_clientA = time(NULL) + TIMEGAP;	// (KST)
-         lt_clientA = localtime(&ticks_clientA);
-         printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA->tm_year + 1900 - 2000, lt_clientA->tm_mon + 1, lt_clientA->tm_mday, lt_clientA->tm_hour, lt_clientA->tm_min, lt_clientA->tm_sec);
+         localtime_r(&ticks_clientA, &lt_clientA);
+         printf("CLIENTA:%02d-%02d-%02d %02d:%02d:%02d(KST)\n", lt_clientA.tm_year + 1900 - 2000, lt_clientA.tm_mon + 1, lt_clientA.tm_mday, lt_clientA.tm_hour, lt_clientA.tm_min, lt_clientA.tm_sec);
 
          sockfd = socket(AF_INET, SOCK_STREAM, 0);
          if ( sockfd != -1 )
@@ -8220,7 +8216,7 @@ void *tcp_clientA(void *argument)
 
 void *tcp_clientB(void *argument)
 {
-   struct tm  *lt_clientB_start, *lt_clientB_end;
+   struct tm  lt_clientB_start, *lt_clientB_end;
    time_t     ticks_clientB_start, ticks_clientB_end;
 
    int  p_mon;
@@ -8253,6 +8249,7 @@ void *tcp_clientB(void *argument)
       printf("Client_B recive fifo for write open error:%d\n", errno);
       exit(1);
    }
+   printf("Client_B is running.\n");
    #if 0
    FD_ZERO(&readfds);
    FD_SET(clientb_fd, &readfds);
@@ -8305,15 +8302,15 @@ void *tcp_clientB(void *argument)
             {
                printf("CLIENTB:connect to server success\n");
                ticks_clientB_start = goback30days(ticks_clientB_end);
-               lt_clientB_start = localtime(&ticks_clientB_start);
+               localtime_r(&ticks_clientB_start, &lt_clientB_start);
                while (1)
                {
-                  sprintf(filename, "%s/dailyF/%02d/%02d/dailyF.txt", DataPath[cmd.sscode], lt_clientB_start->tm_mon + 1, lt_clientB_start->tm_mday);
+                  sprintf(filename, "%s/dailyF/%02d/%02d/dailyF.txt", DataPath[cmd.sscode], lt_clientB_start.tm_mon + 1, lt_clientB_start.tm_mday);
                   ret = sendB_tddh_from_file(sockfd, filename, "FIV", tempSmoke[cmd.sscode]);
                   if ( ret == 4 ) { break;}              // 서버와 연결 끊어짐
 
                   ticks_clientB_start += (24 * 60 * 60);	// 24시간 추가
-                  lt_clientB_start = localtime(&ticks_clientB_start);
+                  localtime_r(&ticks_clientB_start, &lt_clientB_start);
                   if ( ticks_clientB_start > ticks_clientB_end )
                   {
                      //lt_clientB_end = localtime(&ticks_clientB_end);
@@ -8356,15 +8353,15 @@ void *tcp_clientB(void *argument)
             {
                printf("CLIENTB:connect to server success\n");
                ticks_clientB_start = goback30days(ticks_clientB_end);
-               lt_clientB_start = localtime(&ticks_clientB_start);
+               localtime_r(&ticks_clientB_start, &lt_clientB_start);
                while (1)
                {
-                  sprintf(filename, "%s/dailyH/%02d/%02d/dailyH.txt", DataPath[cmd.sscode], lt_clientB_start->tm_mon + 1, lt_clientB_start->tm_mday);
+                  sprintf(filename, "%s/dailyH/%02d/%02d/dailyH.txt", DataPath[cmd.sscode], lt_clientB_start.tm_mon + 1, lt_clientB_start.tm_mday);
                   ret = sendB_tddh_from_file(sockfd, filename, "HAF", tempSmoke[cmd.sscode]);
                   if ( ret == 4 ) { break;}              // 서버와 연결 끊어짐
 
                   ticks_clientB_start += (24 * 60 * 60);	// 24시간 추가
-                  lt_clientB_start = localtime(&ticks_clientB_start);
+                  localtime_r(&ticks_clientB_start, &lt_clientB_start);
                   if ( ticks_clientB_start > ticks_clientB_end )
                   {
                      //lt_clientB_end = localtime(&ticks_clientB_end);
@@ -8409,16 +8406,16 @@ void *tcp_clientB(void *argument)
 				{
 					printf("CLIENTB:connect to server success\n");
 					ticks_clientB_start = goback72hours(ticks_clientB_end);
-					lt_clientB_start = localtime(&ticks_clientB_start);
+               localtime_r(&ticks_clientB_start, &lt_clientB_start);
 
                while (1)
                {
-						sprintf(filename, "%s/tofhF/%02d/%02d/tofhF.txt", DataPath[cmd.sscode], lt_clientB_start->tm_mon + 1, lt_clientB_start->tm_mday);
-						ret = sendB_tofh_from_file(sockfd, filename, "FIV", tempSmoke[cmd.sscode], lt_clientB_start);
+						sprintf(filename, "%s/tofhF/%02d/%02d/tofhF.txt", DataPath[cmd.sscode], lt_clientB_start.tm_mon + 1, lt_clientB_start.tm_mday);
+						ret = sendB_tofh_from_file(sockfd, filename, "FIV", tempSmoke[cmd.sscode], &lt_clientB_start, cmd.flag);
                   if ( ret == 4 ) { break;}              // 서버와 연결 끊어짐
 
 						ticks_clientB_start += (24 * 60 * 60);	// 24시간 추가
-						lt_clientB_start = localtime(&ticks_clientB_start);
+                  localtime_r(&ticks_clientB_start, &lt_clientB_start);
 						if ( ticks_clientB_start > ticks_clientB_end )
 						{
 							write(sockfd, eot, 1);
@@ -8426,7 +8423,7 @@ void *tcp_clientB(void *argument)
 							break;
 						}
 					}//while (1)
-               TickCFlag = 0;
+               //TickCFlag = 0;
                close(sockfd);
 				}
 				else
@@ -8461,16 +8458,16 @@ void *tcp_clientB(void *argument)
 				{
 					printf("CLIENTB:connect to server success\n");
 					ticks_clientB_start = goback72hours(ticks_clientB_end);
-					lt_clientB_start = localtime(&ticks_clientB_start);
+               localtime_r(&ticks_clientB_start, &lt_clientB_start);
 
                while (1)
                {
-						sprintf(filename, "%s/tofhH/%02d/%02d/tofhH.txt", DataPath[cmd.sscode], lt_clientB_start->tm_mon + 1, lt_clientB_start->tm_mday);
-						ret = sendB_tofh_from_file(sockfd, filename, "HAF", tempSmoke[cmd.sscode], lt_clientB_start);
+						sprintf(filename, "%s/tofhH/%02d/%02d/tofhH.txt", DataPath[cmd.sscode], lt_clientB_start.tm_mon + 1, lt_clientB_start.tm_mday);
+						ret = sendB_tofh_from_file(sockfd, filename, "HAF", tempSmoke[cmd.sscode], &lt_clientB_start, cmd.flag);
                   if ( ret == 4 ) { break;}              // 서버와 연결 끊어짐
 
 						ticks_clientB_start += (24 * 60 * 60);	// 24시간 추가
-						lt_clientB_start = localtime(&ticks_clientB_start);
+                  localtime_r(&ticks_clientB_start, &lt_clientB_start);
 						if ( ticks_clientB_start > ticks_clientB_end )
 						{
 							write(sockfd, eot, 1);
@@ -8478,7 +8475,7 @@ void *tcp_clientB(void *argument)
 							break;
 						}
 					}//while (1)
-               TickCFlag = 0;
+               //TickCFlag = 0;
                close(sockfd);
 				}
 				else
@@ -8520,15 +8517,15 @@ void *tcp_clientB(void *argument)
                printf("CLIENTB:connect to server success\n");
                ticks_clientB_start = time(NULL) + TIMEGAP;  // (KST)
                ticks_clientB_start = goback72hours(ticks_clientB_start);
-               lt_clientB_start = localtime(&ticks_clientB_start);
+               localtime_r(&ticks_clientB_start, &lt_clientB_start);
 
                while (1)
                {
-                  if ( lt_clientB_start->tm_min == 0 || lt_clientB_start->tm_min == 30 )
+                  if ( lt_clientB_start.tm_min == 0 || lt_clientB_start.tm_min == 30 )
                   {
-                     p_mon = lt_clientB_start->tm_mon + 1 - 1;
-                     p_day = lt_clientB_start->tm_mday - 1;
-                     p_idx = Calc_0_47(lt_clientB_start->tm_hour, lt_clientB_start->tm_min);
+                     p_mon = lt_clientB_start.tm_mon + 1 - 1;
+                     p_day = lt_clientB_start.tm_mday - 1;
+                     p_idx = Calc_0_47(lt_clientB_start.tm_hour, lt_clientB_start.tm_min);
                      sprintf(filename, "%s/saveH/%02d/%02d/%03d.txt", DataPath[cmd.sscode], p_mon + 1, p_day + 1, p_idx);
                      ret = sendB_tfdh_from_file(sockfd, filename, "HAF", cmd.flag, tempSmoke[cmd.sscode]);
                      if ( ret == 4 ) { break;}              // 서버와 연결 끊어짐
@@ -8569,7 +8566,7 @@ void *tcp_clientB(void *argument)
                   }
 
                   ticks_clientB_start += 300;	// 5분 추가
-                  lt_clientB_start = localtime(&ticks_clientB_start);
+                  localtime_r(&ticks_clientB_start, &lt_clientB_start);
                   ticks_clientB_end = time(NULL) + TIMEGAP;	// (KST)
                   if ( ticks_clientB_start > ticks_clientB_end )
                   {
@@ -8614,29 +8611,29 @@ void *tcp_clientB(void *argument)
                printf("CLIENTB:connect to server success\n");
                ticks_clientB_start = time(NULL) + TIMEGAP;	// (KST)
                ticks_clientB_start = goback72hours(ticks_clientB_start);
-               lt_clientB_start = localtime(&ticks_clientB_start);
+               localtime_r(&ticks_clientB_start, &lt_clientB_start);
 
                while (1)
                {
-                  p_mon = lt_clientB_start->tm_mon + 1 - 1;
-                  p_day = lt_clientB_start->tm_mday - 1;
-                  p_idx = Calc_0_287(lt_clientB_start->tm_hour, lt_clientB_start->tm_min);
+                  p_mon = lt_clientB_start.tm_mon + 1 - 1;
+                  p_day = lt_clientB_start.tm_mday - 1;
+                  p_idx = Calc_0_287(lt_clientB_start.tm_hour, lt_clientB_start.tm_min);
                   sprintf(filename, "%s/saveF/%02d/%02d/%03d.txt", DataPath[cmd.sscode], p_mon + 1, p_day + 1, p_idx);
                   ret = sendB_tfdh_from_file(sockfd, filename, "FIV", cmd.flag, tempSmoke[cmd.sscode]);
                   if ( ret == 4 ) { break;}              // 서버와 연결 끊어짐
 
-                  if ( lt_clientB_start->tm_min == 0 || lt_clientB_start->tm_min == 30 )
+                  if ( lt_clientB_start.tm_min == 0 || lt_clientB_start.tm_min == 30 )
                   {
-                     p_mon = lt_clientB_start->tm_mon + 1 - 1;
-                     p_day = lt_clientB_start->tm_mday - 1;
-                     p_idx = Calc_0_47(lt_clientB_start->tm_hour, lt_clientB_start->tm_min);
+                     p_mon = lt_clientB_start.tm_mon + 1 - 1;
+                     p_day = lt_clientB_start.tm_mday - 1;
+                     p_idx = Calc_0_47(lt_clientB_start.tm_hour, lt_clientB_start.tm_min);
                      sprintf(filename, "%s/saveH/%02d/%02d/%03d.txt", DataPath[cmd.sscode], p_mon + 1, p_day + 1, p_idx);
                      ret = sendB_tfdh_from_file(sockfd, filename, "HAF", cmd.flag, tempSmoke[cmd.sscode]);
                      if ( ret == 4 ) { break;}              // 서버와 연결 끊어짐
                   }
             
 						ticks_clientB_start += 300;	// 5분 추가
-						lt_clientB_start = localtime(&ticks_clientB_start);
+                  localtime_r(&ticks_clientB_start, &lt_clientB_start);
 						ticks_clientB_end = time(NULL) + TIMEGAP;	// (KST)
 						if ( ticks_clientB_start > ticks_clientB_end )
 						{
@@ -8681,19 +8678,19 @@ void *tcp_clientB(void *argument)
                printf("CLIENTB:connect to server success\n");
                ticks_clientB_start = time(NULL) + TIMEGAP;	// (KST)
                ticks_clientB_start = goback72hours(ticks_clientB_start);
-               lt_clientB_start = localtime(&ticks_clientB_start);
+               localtime_r(&ticks_clientB_start, &lt_clientB_start);
 
                while (1)
                {
-                  p_mon = lt_clientB_start->tm_mon + 1 - 1;
-                  p_day = lt_clientB_start->tm_mday - 1;
-                  p_idx = Calc_0_287(lt_clientB_start->tm_hour, lt_clientB_start->tm_min);
+                  p_mon = lt_clientB_start.tm_mon + 1 - 1;
+                  p_day = lt_clientB_start.tm_mday - 1;
+                  p_idx = Calc_0_287(lt_clientB_start.tm_hour, lt_clientB_start.tm_min);
                   sprintf(filename, "%s/saveF/%02d/%02d/%03d.txt", DataPath[cmd.sscode], p_mon + 1, p_day + 1, p_idx);
                   ret = sendB_tfdh_from_file(sockfd, filename, "FIV", cmd.flag, tempSmoke[cmd.sscode]);
                   if ( ret == 4 ) { break;}              // 서버와 연결 끊어짐
 
                   ticks_clientB_start += 300;	// 5분 추가
-                  lt_clientB_start = localtime(&ticks_clientB_start);
+                  localtime_r(&ticks_clientB_start, &lt_clientB_start);
                   ticks_clientB_end = time(NULL) + TIMEGAP;	// (KST)
                   if ( ticks_clientB_start > ticks_clientB_end )
                   {
@@ -8749,7 +8746,7 @@ uint16_t Get_Cmd(uint16_t adc_no)
 
 void GetADCValue(void)
 {
-   uint8_t  ch, idx;
+   int      ch, idx;
    int      adc_sum;
    double   interval, avg_value, base;
 
@@ -9119,7 +9116,7 @@ void GetADCValue(void)
 
 void GetADCValueByIndex(int index, uint8_t *rxadcval, uint8_t rxadccnt)
 {
-   uint8_t     ch, idx;
+   int         ch, idx;
    //static int  time_idx, pre_idx;
    double      interval, avg_value, base;
 
@@ -9135,6 +9132,62 @@ void GetADCValueByIndex(int index, uint8_t *rxadcval, uint8_t rxadccnt)
          avg_value = ((double)(avg_value / interval) - 40.0) * 1.02;
          avg_value += 40.0;
          //avg_value = (int)(avg_value / interval + 0.5);
+
+         #if 1  // For testing 30 minutes data : Test Case 1
+         if(TestMode == 1)
+         {
+            ticks = time(NULL) + TIMEGAP;   // (KST)
+               lt = localtime(&ticks);
+            if(idx == 4)
+            {
+               if(lt->tm_min == 0)     { strcpy(AdcInfo[idx].Status, "\"use\"");  strcpy(AdcInfoInt[idx].Status, "\"use\""); }
+         
+               if(lt->tm_min >= 7)     avg_value = 100;
+               else                    avg_value = 39;
+            }
+            else if(idx == 100)
+            {
+               if(lt->tm_min >= 20 && lt->tm_min <= 29)  avg_value = 100;
+               else                                      avg_value = 39;
+            }
+            else if(idx == 6)
+            {
+               if(lt->tm_min == 0)     { strcpy(AdcInfo[idx].Status, "\"chk\"");  strcpy(AdcInfoInt[idx].Status, "\"chk\""); }
+
+               if(lt->tm_min >= 30)    avg_value = 100;
+               else                    avg_value = 30;
+            }
+            else if(idx == 7)
+            {
+               if(lt->tm_min >= 30)    avg_value = 100;
+               else                    avg_value = 30;
+            }
+         }
+         #endif
+
+         #if 1 // For testing 30 minutes data : Test Case 2
+         if(TestMode == 2)
+         {
+            ticks = time(NULL) + TIMEGAP;   // (KST)
+               lt = localtime(&ticks);
+            if(idx == 4)
+            {
+               if((lt->tm_hour%3) == 2 && lt->tm_min == 30) { strcpy(AdcInfo[idx].Status, "\"use\"");  strcpy(AdcInfoInt[idx].Status, "\"use\""); }
+               if((lt->tm_hour%3) == 2 && lt->tm_min == 40) { strcpy(AdcInfo[idx].Status, "\"chk\"");  strcpy(AdcInfoInt[idx].Status, "\"chk\""); }
+               if((lt->tm_hour%3) == 0 && lt->tm_min == 10) { strcpy(AdcInfo[idx].Status, "\"use\"");  strcpy(AdcInfoInt[idx].Status, "\"use\""); }
+         
+               if((lt->tm_hour%3) == 0 && lt->tm_min >= 12)       avg_value = 100;
+               else if((lt->tm_hour%3) == 1 && lt->tm_min <= 54)  avg_value = 100;
+               else                                               avg_value = 39;
+            }
+            else if(idx == 100)
+            {
+               if((lt->tm_hour%3) == 0 && lt->tm_min >= 30)       avg_value = 100;
+               else                                               avg_value = 39;
+            }
+         }
+         #endif
+
          ValidADC[idx] = 1;
          if(avg_value < 5)                                     // less than 0.5mA ?
             ValidADC[idx] = 0xFF;
@@ -9282,12 +9335,12 @@ void GetADCValueByIndex(int index, uint8_t *rxadcval, uint8_t rxadccnt)
                   if(lt->tm_min == 0)     { strcpy(AdcInfo[idx].Status, "\"use\"");  strcpy(AdcInfoInt[idx].Status, "\"use\""); }
 
                   if(lt->tm_min >= 7)     avg_value = 100;
-                  else                    avg_value = 40;
+                  else                    avg_value = 39;
                }
                else if((idx%MAX_SUB_CH) == 5)
                {
                   if(lt->tm_min >= 20 && lt->tm_min <= 29)  avg_value = 100;
-                  else                                      avg_value = 40;
+                  else                                      avg_value = 39;
                }
             }
             #endif
@@ -9305,12 +9358,12 @@ void GetADCValueByIndex(int index, uint8_t *rxadcval, uint8_t rxadccnt)
 
                   if((lt->tm_hour%3) == 0 && lt->tm_min >= 12)       avg_value = 100;
                   else if((lt->tm_hour%3) == 1 && lt->tm_min <= 54)  avg_value = 100;
-                  else                                               avg_value = 40;
+                  else                                               avg_value = 39;
                }
                else if((idx%MAX_SUB_CH) == 5)
                {
                   if((lt->tm_hour%3) == 0 && lt->tm_min >= 30)       avg_value = 100;
-                  else                                               avg_value = 40;
+                  else                                               avg_value = 39;
                }
             }
             #endif
@@ -9525,7 +9578,7 @@ void GetADCValueByIndex(int index, uint8_t *rxadcval, uint8_t rxadccnt)
 
 uint8_t  GetMsgIndex(char *msgheader)
 {
-   uint8_t  i, msgret = 0xFF;
+   int  i, msgret = 0xFF;
 
    for(i = 0;  i < MAX_ID;  i++)
    {
@@ -9540,7 +9593,7 @@ uint8_t  GetMsgIndex(char *msgheader)
 
 uint8_t  GetESPType(char *msgvalue)
 {
-   uint8_t  i, msgret = 0xFF;
+   int  i, msgret = 0xFF;
 
    for(i = 0;  i < MAX_ESP_REQ;  i++)
    {
@@ -9555,7 +9608,7 @@ uint8_t  GetESPType(char *msgvalue)
 
 uint8_t  GetUartType(char *msgvalue)
 {
-   uint8_t  i, msgret = 0xFF;
+   int  i, msgret = 0xFF;
 
    for(i = 0;  i < MAX_UART_TYPE;  i++)
    {
@@ -9576,7 +9629,7 @@ uint8_t  GetParseValue(char *msgvalue)
    rxtok = strtok(msgvalue, ".");
    while (rxtok != NULL)
    {
-      uint8_t  i, idx;
+      int      i, idx;
       char     temp[10];
 
       idx = 0;
@@ -9666,11 +9719,12 @@ void EvaluateRxData(void)
 	 struct tm time_eval;
 	 time_t	ticks_eval;
 	 FILE	*fp = NULL;
-   uint8_t  i, j;
+
+   int         i, j;
    char			filename[64] = {0};
    char			temp[64] = {0};
    char			buff[16] = {0};
-   uint8_t     prev_state[MAX_CH];
+   int         prev_state[MAX_CH];
 
    for(i = 0;  i < MAX_CH;  i++)
    {
@@ -9682,7 +9736,7 @@ void EvaluateRxData(void)
    CheckPwd = 1;
    for(i = 0;  i < RxParseBuff.Count;  i++)
    {
-      uint8_t  msgindex;
+      int   msgindex;
 
       msgindex = GetMsgIndex(RxParseBuff.Header[i]);
       //printf("EvaluateRxData:msgindex = %d\n", msgindex);
@@ -9692,7 +9746,7 @@ void EvaluateRxData(void)
          {
             case PASSWORD_ID:
             {
-               uint8_t  idx, digit;
+               int      idx, digit;
                char     temp1[20], temp2[20];
 
                memset((uint8_t *)&temp1, 0x00, 20);
@@ -9727,7 +9781,7 @@ void EvaluateRxData(void)
    PwdFlag = 0;
    for(i = 0;  i < RxParseBuff.Count;  i++)
    {
-      uint8_t  msgindex, typeindex;
+      int  msgindex, typeindex;
 
       msgindex = GetMsgIndex(RxParseBuff.Header[i]);
       //printf("EvaluateRxData:msgindex = %d\n", msgindex);
@@ -9753,12 +9807,18 @@ void EvaluateRxData(void)
                   memset((uint8_t *)&temp, 0x00, MAXPARSEMSG);
                   RemoveQutation(RxParseBuff.Value[i], temp, strlen(RxParseBuff.Value[i]));
                   SubBDID = atoi(temp);
+
+                  //if(SubBDID >= MAX_SS)   
+                  //{
+                  //   PwdFlag = 1;
+                  //   CheckPwd = 0;
+                  //}
                }
                break;
 
             case DATETIME_ID:
             {
-               uint8_t  j, idx, digit;
+               int      j, idx, digit;
                char     temp[MAXPARSEMSG];
             
                if(ComType != 1 || CheckPwd == 0)  break;
@@ -9985,7 +10045,7 @@ void EvaluateRxData(void)
 
             case GATEWAY_ID:
             {
-               uint8_t  count;
+               int  count;
 
                if(ComType != 1 || CheckPwd == 0)  break;
 
@@ -10008,7 +10068,7 @@ void EvaluateRxData(void)
 
             case IPADDR_ID:
             {
-               uint8_t  count;
+               int  count;
 
                if(ComType != 1 || CheckPwd == 0)  break;
 
@@ -10031,7 +10091,7 @@ void EvaluateRxData(void)
 
             case NETMASK_ID:
             {
-               uint8_t  count;
+               int  count;
 
                if(ComType != 1 || CheckPwd == 0)  break;
 
@@ -10066,7 +10126,7 @@ void EvaluateRxData(void)
 
             case SERVERPORT_ID:
             {
-               uint8_t  count;
+               int  count;
 
                if(ComType != 1 || CheckPwd == 0)  break;
 
@@ -10091,7 +10151,7 @@ void EvaluateRxData(void)
 
                if(strcmp(RxParseBuff.Value[i], "\"\"") != 0)
                {
-                  uint8_t  idx;
+                  int  idx;
 
                   strcpy(ComCode, RxParseBuff.Value[i]);
 							 		fp = fopen("/setup/comcode.txt", "w");
@@ -10236,69 +10296,42 @@ void EvaluateRxData(void)
                break;
 
             case SC1_ID:
+            case SC2_ID:
+            case SC3_ID:
+            case SC4_ID:
+            case SC5_ID:
+            case SC6_ID:
+            case SC7_ID:
                if(ComType != 1 || CheckPwd == 0)  break;
 
                if(strcmp(RxParseBuff.Value[i], "\"\"") != 0 && strcmp(RxParseBuff.Value[i], "\"null\"") != 0)
                {
-                  strcpy(SmokeStack[1], RxParseBuff.Value[i]);
-                  fp = fopen("/setup/smokestack1.txt", "w");
+                  strcpy(SmokeStack[msgindex-SC0_ID], RxParseBuff.Value[i]);
+                  sprintf(temp, "/setup/smokestack%d.txt", (msgindex-SC0_ID));
+                  fp = fopen(temp, "w");
                   if ( fp != NULL )
                   {
-                     fprintf(fp, "%s\n", SmokeStack[1]);
+                     fprintf(fp, "%s\n", SmokeStack[msgindex-SC0_ID]);
                      fclose(fp);
                   }
 
                   //memset(tempSmoke[1], 0, sizeof(tempSmoke[1]));
                   //RemoveChar(SmokeStack[1], tempSmoke[1], '"', strlen(SmokeStack[1]));
                }
-               break;
 
-            case SC2_ID:
-               if(ComType != 1 || CheckPwd == 0)  break;
-
-               if(strcmp(RxParseBuff.Value[i], "\"\"") != 0 && strcmp(RxParseBuff.Value[i], "\"null\"") != 0)
-               {
-                  strcpy(SmokeStack[2], RxParseBuff.Value[i]);
-                  fp = fopen("/setup/smokestack2.txt", "w");
-                  if ( fp != NULL )
-                  {
-                     fprintf(fp, "%s\n", SmokeStack[2]);
-                     fclose(fp);
-                  }
-
-                  //memset(tempSmoke[2], 0, sizeof(tempSmoke[2]));
-                  //RemoveChar(SmokeStack[2], tempSmoke[2], '"', strlen(SmokeStack[2]));
-               }
-               break;
-
-            case SC3_ID:
-               if(ComType != 1 || CheckPwd == 0)  break;
-
-               if(strcmp(RxParseBuff.Value[i], "\"\"") != 0 && strcmp(RxParseBuff.Value[i], "\"null\"") != 0)
-               {
-                  strcpy(SmokeStack[3], RxParseBuff.Value[i]);
-                  fp = fopen("/setup/smokestack3.txt", "w");
-                  if ( fp != NULL )
-                  {
-                     fprintf(fp, "%s\n", SmokeStack[3]);
-                     fclose(fp);
-                  }
-
-                  //memset(tempSmoke[3], 0, sizeof(tempSmoke[3]));
-                  //RemoveChar(SmokeStack[3], tempSmoke[3], '"', strlen(SmokeStack[3]));
-               }
-
-               Check_Channel_Range();
+               if(msgindex == SC7_ID || msgindex == SC3_ID)
                {
                   int   idx, k;
 
+                  Check_Channel_Range();
+
                   idx = 0;
-                  for(k = 0;  k < MAX_SS;  k++)
+                  for(k = 0;  k < MAX_CHIM;  k++)
                   {
                      char  tempSM[6];
                   
                      RemoveQutation(SmokeStack[k], tempSM, 6);
-                     for(j = 0;  j < MAX_SS;  j++)
+                     for(j = 0;  j < MAX_CHIM;  j++)
                      {
                         if(strncmp(tempSM, tempSmoke[j], 3) == 0)
                            break;
@@ -10313,7 +10346,7 @@ void EvaluateRxData(void)
                   }
 
                   printf("SmokeStack = ");
-                  for(k = 0;  k < MAX_SS;  k++)
+                  for(k = 0;  k < MAX_CHIM;  k++)
                   {
                      if(strcmp(tempSmoke[k], "null") == 0)
                         break;
@@ -10328,14 +10361,18 @@ void EvaluateRxData(void)
             case SSU2_ID:
             case SSU3_ID:
             case SSU4_ID:
-               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFF)  break;
+            case SSU5_ID:
+            case SSU6_ID:
+            case SSU7_ID:
+            case SSU8_ID:
+               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFFFF)  break;
 
                if(strcmp(RxParseBuff.Value[i], "\"n\"") == 0 || strcmp(RxParseBuff.Value[i], "\"u\"") == 0)
                {
                   if(strcmp(RxParseBuff.Value[i], "\"u\"") == 0)  AdcInfoInt[ChInfo].Chimney |=  (0x01 << (msgindex-SSU1_ID));
                   else                                            AdcInfoInt[ChInfo].Chimney &= ~(0x01 << (msgindex-SSU1_ID));
 
-                  if(msgindex == SSU4_ID)
+                  if(msgindex == SSU8_ID || msgindex == SSU4_ID)
                   {
                      sprintf(temp, "/setup/chimney%d.txt", ChInfo);
                      fp = fopen(temp, "w");
@@ -10352,7 +10389,11 @@ void EvaluateRxData(void)
             case SSC2_ID:
             case SSC3_ID:
             case SSC4_ID:
-               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFF)  break;
+            case SSC5_ID:
+            case SSC6_ID:
+            case SSC7_ID:
+            case SSC8_ID:
+               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFFFF)  break;
 
                if(strcmp(RxParseBuff.Value[i], "\"N\"") == 0 || strcmp(RxParseBuff.Value[i], "\"\"") == 0)
                {
@@ -10369,7 +10410,21 @@ void EvaluateRxData(void)
                   fp = fopen(temp, "w");
                   if ( fp != NULL )
                   {
-                     fprintf(fp, "%s;%s;%s;%s\n", AdcInfoInt[ChInfo].PFacility[0], AdcInfoInt[ChInfo].PFacility[1], AdcInfoInt[ChInfo].PFacility[2], AdcInfoInt[ChInfo].PFacility[3]);
+                     fprintf(fp, "%s;%s;%s;%s\n", AdcInfoInt[ChInfo].PFacility[0], AdcInfoInt[ChInfo].PFacility[1], AdcInfoInt[ChInfo].PFacility[2], 
+                             AdcInfoInt[ChInfo].PFacility[3]);
+                     fclose(fp);
+                  }
+               }
+
+               if(msgindex == SSC8_ID)
+               {
+                  sprintf(temp, "/setup/pcode%d.txt", ChInfo);
+                  fp = fopen(temp, "w");
+                  if ( fp != NULL )
+                  {
+                     fprintf(fp, "%s;%s;%s;%s;%s;%s;%s;%s\n", AdcInfoInt[ChInfo].PFacility[0], AdcInfoInt[ChInfo].PFacility[1], AdcInfoInt[ChInfo].PFacility[2], 
+                             AdcInfoInt[ChInfo].PFacility[3], AdcInfoInt[ChInfo].PFacility[4], AdcInfoInt[ChInfo].PFacility[5], AdcInfoInt[ChInfo].PFacility[6], 
+                             AdcInfoInt[ChInfo].PFacility[7]);
                      fclose(fp);
                   }
                }
@@ -10406,7 +10461,7 @@ void EvaluateRxData(void)
             case MINUTE_ID:
             case SECOND_ID:
             {
-               uint8_t  count;
+               int  count;
 
                if(ComType != 1 || CheckPwd == 0)  break;
 
@@ -10426,7 +10481,7 @@ void EvaluateRxData(void)
             
                if(strcmp(RxParseBuff.Value[i], "\"null\"") == 0)
                {
-                  ChInfo = 0xFF;
+                  ChInfo = 0xFFFF;
                   break;
                }
 
@@ -10439,7 +10494,7 @@ void EvaluateRxData(void)
                }
                if (idx == 0)
                {
-                  ChInfo = 0xFF;
+                  ChInfo = 0xFFFF;
                   break;
                }
 
@@ -10448,23 +10503,27 @@ void EvaluateRxData(void)
             }
 
             case A_TYPE_ID:
-               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFF)  break;
+               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFFFF)  break;
 
                if(strcmp(RxParseBuff.Value[i], "\"\"") != 0)
                {
                   memset(AdcInfo[ChInfo].Type, 0x00, 10);
                   strcpy(AdcInfo[ChInfo].Type, RxParseBuff.Value[i]);
+                  memset(AdcInfoInt[ChInfo].Type, 0x00, 10);
+                  strcpy(AdcInfoInt[ChInfo].Type, RxParseBuff.Value[i]);
                   SaveAdcFile(ChInfo);
                }
                break;
 
             case  A_STS_ID:
-               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFF)  break;
+               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFFFF)  break;
 
                if(strcmp(RxParseBuff.Value[i], "\"\"") != 0)
                {
                   memset(AdcInfo[ChInfo].Status, 0x00, 10);
                   strcpy(AdcInfo[ChInfo].Status, RxParseBuff.Value[i]);
+                  memset(AdcInfoInt[ChInfo].Status, 0x00, 10);
+                  strcpy(AdcInfoInt[ChInfo].Status, RxParseBuff.Value[i]);
                   SaveAdcFile(ChInfo);
                }
                break;
@@ -10473,11 +10532,11 @@ void EvaluateRxData(void)
             case  A_REF_ID:
             case  A_MAX_ID:
             {
-               uint8_t  j, idx, digit;
+               int      j, idx, digit;
                int      minus;
                char     temp[10];
 
-               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFF)  break;
+               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFFFF)  break;
 
                memset((uint8_t *)&temp, 0x00, 10);
                idx = 0;
@@ -10493,42 +10552,58 @@ void EvaluateRxData(void)
 
                if(idx > 0)
                {
-                  if(msgindex == A_MIN_ID)   AdcInfo[ChInfo].Min = (int)(atof(temp) * 10 * minus);
-                  if(msgindex == A_REF_ID)   AdcInfo[ChInfo].Ref = (int)(atof(temp) * 10 * minus);
-                  if(msgindex == A_MAX_ID)   AdcInfo[ChInfo].Max = (int)(atof(temp) * 10 * minus);
+                  if(msgindex == A_MIN_ID)
+                  {
+                     AdcInfo[ChInfo].Min = (int)(atof(temp) * 10 * minus);
+                     AdcInfoInt[ChInfo].Min = (int)(atof(temp) * 10 * minus);
+                  }
+                  if(msgindex == A_REF_ID)   
+                  {
+                     AdcInfo[ChInfo].Ref = (int)(atof(temp) * 10 * minus);
+                     AdcInfoInt[ChInfo].Ref = (int)(atof(temp) * 10 * minus);
+                  }
+                  if(msgindex == A_MAX_ID)   
+                  {
+                     AdcInfo[ChInfo].Max = (int)(atof(temp) * 10 * minus);
+                     AdcInfoInt[ChInfo].Max = (int)(atof(temp) * 10 * minus);
+                  }
                   SaveAdcFile(ChInfo);
                }
                break;
             }
 
             case  A_FACI_ID:
-               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFF)  break;
+               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFFFF)  break;
 
                if(strcmp(RxParseBuff.Value[i], "\"\"") != 0)
                {
                   memset(AdcInfo[ChInfo].Facility, 0x00, 10);
                   strcpy(AdcInfo[ChInfo].Facility, RxParseBuff.Value[i]);
+                  memset(AdcInfoInt[ChInfo].Facility, 0x00, 10);
+                  strcpy(AdcInfoInt[ChInfo].Facility, RxParseBuff.Value[i]);
                   SaveAdcFile(ChInfo);
                }
                break;
 
             case  A_FACIN_ID:
-               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFF)  break;
+               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFFFF)  break;
 
                if(strcmp(RxParseBuff.Value[i], "\"\"") != 0)
                {
                   memset(AdcInfo[ChInfo].Option, 0x00, 10);
                   strcpy(AdcInfo[ChInfo].Option, RxParseBuff.Value[i]);
+                  memset(AdcInfoInt[ChInfo].Option, 0x00, 10);
+                  strcpy(AdcInfoInt[ChInfo].Option, RxParseBuff.Value[i]);
                   SaveAdcFile(ChInfo);
                }
                break;
 
             case  A_OPT_ID:
-               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFF)  break;
+               if(ComType != 1 || CheckPwd == 0 || ChInfo == 0xFFFF)  break;
 
                if(strcmp(RxParseBuff.Value[i], "\"\"") != 0)
                {
-                  uint8_t  j, idx, digit;
+                  int      j, idx, digit;
                   char     temp[10];
 
                   //memset(AdcInfo[ChInfo].Option, 0x00, 10);
@@ -10543,9 +10618,11 @@ void EvaluateRxData(void)
                   }
 
                   AdcInfo[ChInfo].OptValue = 0;
+                  AdcInfoInt[ChInfo].OptValue = 0;
                   if(idx > 0)
                   {
                      AdcInfo[ChInfo].OptValue = atoi(temp);
+                     AdcInfoInt[ChInfo].OptValue = atoi(temp);
                   }
                   SaveAdcFile(ChInfo);
                }
@@ -10556,7 +10633,7 @@ void EvaluateRxData(void)
 
                if(strcmp(RxParseBuff.Value[i], "\"\"") != 0)
                {
-                  uint8_t  j, idx;
+                  int      j, idx;
                   char     *subtok1, *subtok2;
                   char     ctemp[20];
 
@@ -10599,7 +10676,7 @@ void EvaluateRxData(void)
             case  MAC_ID:
                if(strcmp(RxParseBuff.Value[i], "\"\"") != 0)
                {
-                  uint8_t  idx;
+                  int      idx;
                   char     *subtok1;
                   char     ctemp[40];
 
@@ -10661,14 +10738,11 @@ void EvaluateRxData(void)
          strcpy(AdcInfoInt[i].Status, "\"null\"");
          memset(AdcInfoInt[i].Facility, 0x00, 10);
          strcpy(AdcInfoInt[i].Facility, "\"null\"");
-         memset(AdcInfoInt[i].PFacility[0], 0x00, 10);
-         strcpy(AdcInfoInt[i].PFacility[0], "\"null\"");
-         memset(AdcInfoInt[i].PFacility[1], 0x00, 10);
-         strcpy(AdcInfoInt[i].PFacility[1], "\"null\"");
-         memset(AdcInfoInt[i].PFacility[2], 0x00, 10);
-         strcpy(AdcInfoInt[i].PFacility[2], "\"null\"");
-         memset(AdcInfoInt[i].PFacility[3], 0x00, 10);
-         strcpy(AdcInfoInt[i].PFacility[3], "\"null\"");
+         for(j = 0;  j < MAX_SS;  j++)
+         {
+            memset(AdcInfoInt[i].PFacility[j], 0x00, 10);
+            strcpy(AdcInfoInt[i].PFacility[j], "\"null\"");
+         }
          memset(AdcInfoInt[i].Option, 0x00, 10);
          strcpy(AdcInfoInt[i].Option, "\"null\"");
          AdcInfoInt[i].Min = 0;
@@ -10685,15 +10759,17 @@ void EvaluateRxData(void)
             fclose(fp);
          }
       
-         strcpy(AdcInfoInt[i].PFacility[0], "\"null\"");
-         strcpy(AdcInfoInt[i].PFacility[1], "\"null\"");
-         strcpy(AdcInfoInt[i].PFacility[2], "\"null\"");
-         strcpy(AdcInfoInt[i].PFacility[3], "\"null\"");
+         for(j = 0;  j < MAX_SS;  j++)
+            strcpy(AdcInfoInt[i].PFacility[j], "\"null\"");
          sprintf(temp, "/setup/pcode%d.txt", i);
          fp = fopen(temp, "w");
          if ( fp != NULL )
          {
-            fprintf(fp, "%s;%s;%s;%s\n", AdcInfoInt[i].PFacility[0], AdcInfoInt[i].PFacility[1], AdcInfoInt[i].PFacility[2], AdcInfoInt[i].PFacility[3]);
+            if(MAX_SS == 4)
+               fprintf(fp, "%s;%s;%s;%s\n", AdcInfoInt[i].PFacility[0], AdcInfoInt[i].PFacility[1], AdcInfoInt[i].PFacility[2], AdcInfoInt[i].PFacility[3]);
+            else
+               fprintf(fp, "%s;%s;%s;%s;%s;%s;%s;%s\n", AdcInfoInt[i].PFacility[0], AdcInfoInt[i].PFacility[1], AdcInfoInt[i].PFacility[2],
+               AdcInfoInt[i].PFacility[3], AdcInfoInt[i].PFacility[4], AdcInfoInt[i].PFacility[5], AdcInfoInt[i].PFacility[6], AdcInfoInt[i].PFacility[7]);
             fclose(fp);
          }
       }
@@ -10702,10 +10778,10 @@ void EvaluateRxData(void)
 
 void MakeTxData(int	fd)
 {
-	 int scnt1, scnt2;
-   uint8_t  i, j;
-   uint8_t  ecount;
-   char     ctemp[20];
+   int scnt1, scnt2;
+   int  i, j;
+   int  ecount;
+   char ctemp[20];
 
    //printf("ComType=%d\n", ComType);
    if(ComType == 0)
@@ -10987,7 +11063,7 @@ void MakeTxData(int	fd)
                ecount = AdcInfoInt[j].Chimney;
                sprintf(TxBuff1, "%s\"", TxBuff1);
                TxBuff1Cnt++;
-               for(j = 0;  j < 4;  j++)
+               for(j = 0;  j < MAX_CHIM;  j++)
                {
                   if(ecount & (0x01 << j))   sprintf(TxBuff1, "%su", TxBuff1);
                   else                       sprintf(TxBuff1, "%sn", TxBuff1);
@@ -11073,7 +11149,7 @@ void MakeTxData(int	fd)
             sprintf(TxBuff1, "%s%s,", TxBuff1, AdcInfo[i].Option);
             TxBuff1Cnt += strlen(AdcInfo[i].Option)+1;
 
-            for(j = 0;  j < 4;  j++)
+            for(j = 0;  j < MAX_CHIM;  j++)
             {
                sprintf(TxBuff1, "%s%s:", TxBuff1, HeaderString[SSU1_ID+j]);
                TxBuff1Cnt += strlen(HeaderString[SSU1_ID+j])+1;
@@ -11174,7 +11250,7 @@ void MakeTxData(int	fd)
    TxParseBuff.Count = 0;
    for(i = 0;  i < RxParseBuff.Count;  i++)
    {
-      uint8_t  msgindex;
+      int  msgindex;
 
       msgindex = GetMsgIndex(RxParseBuff.Header[i]);
       //printf("MakeTxData:msgindex = %d\n", msgindex);
@@ -11953,7 +12029,7 @@ void CheckStatus(void)
    #endif
 }
 
-void Display_Item(int	fd, uint8_t item, int posx, int posy, char *itemstr, char *unitstr)
+void Display_Item(int	fd, int item, int posx, int posy, char *itemstr, char *unitstr)
 {
    int         i, ch, idx, count;
    char        ctemp[40];
@@ -12065,12 +12141,15 @@ void Display_Item(int	fd, uint8_t item, int posx, int posy, char *itemstr, char 
          for(i = 0;  i < strlen(AdcInfo[item].Option);  i++)
          {
             if(isdigit((uint8_t)AdcInfo[item].Option[i])) ctemp[idx++] = AdcInfo[item].Option[i];
+            //if(isalnum((uint8_t)AdcInfo[item].Option[i]))   ctemp[idx++] = AdcInfo[item].Option[i];
          }
       
          count = 0;
          if(idx > 0)
          {
-            count = atoi(ctemp) % 100;
+            count = atoi(ctemp);
+            //count = strtol(ctemp, NULL, 36);
+            //printf("Sequence Code[%d] : %s -> %d\n", item, ctemp, count);
             if(AdcInfo[item].Facility[1] == 'P')         writeStringInFrameBuffer( posx+24, posy,  2);
             else if(AdcInfo[item].Facility[1] == 'E')    writeStringInFrameBuffer( posx+24, posy,  3);
             else if(AdcInfo[item].Facility[1] == 'F')    writeStringInFrameBuffer( posx+24, posy,  4);
@@ -12078,7 +12157,8 @@ void Display_Item(int	fd, uint8_t item, int posx, int posy, char *itemstr, char 
       }
       writeOneFontInFrameBuffer( posx+72, posy, '-');
       memset(TxBuff2, 0x00, 10);
-      sprintf(TxBuff2, "%d", count);
+      if(count > 99)    to_base36(count, TxBuff2, 2);
+      else              sprintf(TxBuff2, "%d", count);
       writeASCStringInFrameBuffer( posx+136, posy, TxBuff2);
 
       if(strcmp(itemstr, "온도") == 0)        writeStringInFrameBuffer( posx+88, posy,  15);
@@ -12091,8 +12171,11 @@ void Display_Item(int	fd, uint8_t item, int posx, int posy, char *itemstr, char 
          writeASCStringInFrameBuffer( posx+88, posy, TxBuff2);
       }
 
+      memset(ctemp, 0x00, 10);
       memset(TxBuff2, 0x00, 10);
-      sprintf(TxBuff2, "CH %d", item);
+      if(item > 99)     to_base36(item, ctemp, 2);
+      else              sprintf(ctemp, "%d", item);
+      sprintf(TxBuff2, "CH %s", ctemp);
       writeASCStringInFrameBuffer( posx+280, posy, TxBuff2);
       
       memset(ctemp, 0x00, 32);
@@ -12152,7 +12235,10 @@ void *uart1_process(void *argument)
   int		rxlength, rxidx;
   char	rxdata;
 
-	uartfd = open("/dev/ttyS1", O_RDWR | O_NOCTTY);
+   if(UartType[3] == 0)       uartfd = open("/dev/ttyS1", O_RDWR | O_NOCTTY);
+   else if(UartType[3] == 1)  uartfd = open("/dev/ttyS10", O_RDWR | O_NOCTTY);
+   else if(UartType[3] == 2)  uartfd = open("/dev/ttyS3", O_RDWR | O_NOCTTY);
+
 	if ( uartfd < 0 )
 	{
    		printf("open serial port /dev/ttyS1 fail\n");
@@ -12207,7 +12293,7 @@ void *uart1_process(void *argument)
 			
 			if(ComType != 0xFF)  MakeTxData(uartfd);
 			ComType = 0xFF;
-			ChInfo = 0xFF;
+			ChInfo = 0xFFFF;
 		}
 	}
 }
@@ -12512,10 +12598,10 @@ void *uart2_process(void *argument)
          }
          
          posx = 0;
-         CurCur1 = 0xFF;
-         CurCur2 = 0xFF;
-         CurCur3 = 0xFF;
-         CurCur4 = 0xFF;
+         CurCur1 = 0xFFFF;
+         CurCur2 = 0xFFFF;
+         CurCur3 = 0xFFFF;
+         CurCur4 = 0xFFFF;
          for(i = 0;  i < MAX_CH;  i++)
          {
             #if 0
@@ -12556,7 +12642,7 @@ void *uart2_process(void *argument)
 
          posx = 14;
          posy = 136;
-         if(CurCur1 != 0xFF && strcmp(AdcInfo[CurCur1].Type, "\"null\"") != 0)
+         if(CurCur1 != 0xFFFF && strcmp(AdcInfo[CurCur1].Type, "\"null\"") != 0)
          {
             memset(ctemp, 0x00, 40);
             if(strcmp(AdcInfo[CurCur1].Type, "\"T\"") == 0 || strcmp(AdcInfo[CurCur1].Type, "\"t\"") == 0)
@@ -12583,7 +12669,7 @@ void *uart2_process(void *argument)
 
          posx = 411;
          posy = 136;
-         if(CurCur2 != 0xFF && strcmp(AdcInfo[CurCur2].Type, "\"null\"") != 0)
+         if(CurCur2 != 0xFFFF && strcmp(AdcInfo[CurCur2].Type, "\"null\"") != 0)
          {
             memset(ctemp, 0x00, 40);
             if(strcmp(AdcInfo[CurCur2].Type, "\"T\"") == 0 || strcmp(AdcInfo[CurCur2].Type, "\"t\"") == 0)
@@ -12610,7 +12696,7 @@ void *uart2_process(void *argument)
 
          posx = 14;
          posy = 322;
-         if(CurCur3 != 0xFF && strcmp(AdcInfo[CurCur3].Type, "\"null\"") != 0)
+         if(CurCur3 != 0xFFFF && strcmp(AdcInfo[CurCur3].Type, "\"null\"") != 0)
          {
             memset(ctemp, 0x00, 40);
             if(strcmp(AdcInfo[CurCur3].Type, "\"T\"") == 0 || strcmp(AdcInfo[CurCur3].Type, "\"t\"") == 0)
@@ -12637,7 +12723,7 @@ void *uart2_process(void *argument)
       
          posx = 411;
          posy = 322;
-         if(CurCur4 != 0xFF && strcmp(AdcInfo[CurCur4].Type, "\"null\"") != 0)
+         if(CurCur4 != 0xFFFF && strcmp(AdcInfo[CurCur4].Type, "\"null\"") != 0)
          {
             memset(ctemp, 0x00, 40);
             if(strcmp(AdcInfo[CurCur4].Type, "\"T\"") == 0 || strcmp(AdcInfo[CurCur4].Type, "\"t\"") == 0)
@@ -12680,17 +12766,26 @@ void *uart4_process(void *argument)
    char     recv_cmd;
    int      rs485_id;
    int      ret;
-   int      i;
+   int      i, j;
    int      rxlength = 0;
    char     rxdata;
    char     RxBuff[100];
 
    fd_set   readfds;
 
-   uartfd = open("/dev/ttyS4", O_RDWR | O_NOCTTY);
+   if(UartType[3] == 0)       uartfd = open("/dev/ttyS4", O_RDWR | O_NOCTTY);
+   else if(UartType[3] == 1)
+   {
+      uartfd = open("/dev/ttyS3", O_RDWR | O_NOCTTY);
+   	system("echo 226 > /sys/class/gpio/export");
+   	system("echo out > /sys/class/gpio/gpio226/direction");
+   	system("echo 1 > /sys/class/gpio/gpio226/value");
+   }
+   else if(UartType[3] == 2)  uartfd = open("/dev/ttyS10", O_RDWR | O_NOCTTY);
+
    if ( uartfd < 0 )
    {
-      printf("open serial port /dev/ttyS4 fail\n");
+      printf("open serial port for RS-485_#2 fail\n");
       exit(1);
    }
 
@@ -12746,63 +12841,90 @@ void *uart4_process(void *argument)
 	RxFlag4 = 0;
 	RxState4 = 0;
 
-   rs485_id = INI_485_ID - LCDType;
    printf("RS-485 #2 is Activated\n");
 	while (1)
 	{
+      uint8_t  tempdata1, tempdata2;
+      short    tempvalue;
       uint8_t  tx485_id;
 
+      ChimneyData  *CData;
+
+      // For every 5 sec, event is heppened.
       ret = read(rs485_fd, &recv_cmd, 1);
       if(ret <= 0) 
          continue;
 
-      TxBuff4Cnt = 0;
-      memset(TxBuff4, 0x00, 100);
-      TxBuff4[TxBuff4Cnt++] = 0x02;
-      TxBuff4[TxBuff4Cnt++] = 0xF0 + rs485_id;
-      TxBuff4[TxBuff4Cnt++] = 0x00;
-
-      ucChksum = 0;
-      for(i = 1;  i < TxBuff4Cnt;  i++)   ucChksum += TxBuff4[i];
-
-      TxBuff4[TxBuff4Cnt++] = ucChksum;
-      TxBuff4[TxBuff4Cnt++] = 0x03;
-
-      //printf("Check ADC Board-%d\n", rs485_id);
-      tx485_id = rs485_id;
-		write(uartfd, TxBuff4, TxBuff4Cnt);
-      if(++rs485_id > MAX_485_ID)   rs485_id = INI_485_ID - LCDType;
-
-      timeout.tv_sec = 0;
-      timeout.tv_usec = 40000;
-      FD_ZERO(&readfds);
-      FD_SET(uartfd, &readfds);
-
-      if (select((uartfd + 1), &readfds, NULL, NULL, &timeout) < 0)
+      if(LinkStatus == 0)
       {
-         fprintf(stderr, "select error when command is received from cmd_fifo:%d\n", errno);
-         continue;
-      }
-
-      if(FD_ISSET(uartfd, &readfds))
-      {
-         rxlength = 0;
-         memset(RxBuff, 0x00, 100);
-         rxlength = read(uartfd, RxBuff, 100);
-
-         if(rxlength > 0)
+         if(++RxState4 >= 9 )
          {
-            #if 1
-            printf("ADC Sensor #2 RX[%d] = ", rxlength);
-            for(i = 0;  i < rxlength;  i++)
-               printf("%2x ", (uint8_t)RxBuff[i]);
-            printf("\n");
-            #endif
-
-            if(RxBuff[0] == 0x02 && RxBuff[1] == (0xF0+tx485_id) && RxBuff[2] <= 32)
-               GetADCValueByIndex(tx485_id, (uint8_t *)&RxBuff[3], RxBuff[2]/2);
+            RxState4 = 0;
+            Check_Server();
          }
       }
+
+      #if 0
+      memset(TxBuff4, 0x00, 2048);
+      TxBuff4[0] = 0x7E;
+      TxBuff4[1] = 0x02;
+
+      TxBuff4Cnt = 0;
+      for(i = 0;  i < MAX_CH;  i++)
+      {
+         for(j = 0;  j < MAX_SS;  j++)
+         {
+            if(strcmp(tempSmoke[j], "null") == 0)
+               continue;
+
+            if((AdcInfoInt[i].Chimney & (1 << j)) != 0)
+               break;
+         }
+
+         //printf("CH=%d->%d[%02x]\n", i, j, AdcInfoInt[i].Chimney);
+         if(j == MAX_SS)
+            continue;
+
+         CData = &ChimData[j];
+         if(strcmp(AdcInfoInt[i].Type, "\"T\"") == 0 || strcmp(AdcInfoInt[i].Type, "\"t\"") == 0)        tempdata1 = 3;
+         else if(strcmp(AdcInfoInt[i].Type, "\"D\"") == 0 || strcmp(AdcInfoInt[i].Type, "\"d\"") == 0)   tempdata1 = 2;
+         else if(strcmp(AdcInfoInt[i].Type, "\"H\"") == 0 || strcmp(AdcInfoInt[i].Type, "\"h\"") == 0)   tempdata1 = 4;
+         else if(strcmp(AdcInfoInt[i].Type, "\"null\"") == 0)                                            tempdata1 = 0;
+         else                                                                                            tempdata1 = 1;
+
+         if(tempdata1 > 0)
+         {
+            TxBuff4[TxBuff4Cnt + 4] = i;
+            TxBuff4[TxBuff4Cnt + 5] = tempdata1;
+
+            if(CData->CHInfo[i].CStatus == 8)       tempdata2 = 4;
+            else if(CData->CHInfo[i].CStatus == 2)  tempdata2 = 3;
+            else if(CData->CHInfo[i].CStatus == 4)  tempdata2 = 2;
+            else if(CData->CHInfo[i].CStatus == 0)  tempdata2 = 0;
+            else                                    tempdata2 = 1;
+            TxBuff4[TxBuff4Cnt + 6] = tempdata2;
+
+            if(tempdata2 == 2 || tempdata2 == 3)   tempvalue = 0;
+            else                                   tempvalue = ADC_Value[i];
+
+            TxBuff4[TxBuff4Cnt + 7] = (uint8_t)((tempvalue & 0xFF00) >> 8);
+            TxBuff4[TxBuff4Cnt + 8] = (uint8_t) (tempvalue & 0x00FF);
+            TxBuff4Cnt += 5;
+         }
+      }
+      TxBuff4[2] = (uint8_t)((TxBuff4Cnt >> 8) & 0x00FF);
+      TxBuff4[3] = (uint8_t) (TxBuff4Cnt       & 0x00FF);
+
+      ucChksum = 0;
+      for(i = 0;  i < TxBuff4Cnt;  i++)
+         ucChksum += TxBuff4[i + 4];
+      TxBuff4[TxBuff4Cnt + 4] = ucChksum;
+
+      TxBuff4[TxBuff4Cnt + 5] = 0x7E;
+      TxBuff4[TxBuff4Cnt + 6] = 0x03;
+
+		write(uartfd, TxBuff4, TxBuff4Cnt + 7);
+      #endif
 	}
 }
 #endif
@@ -12932,7 +13054,7 @@ void *uart6_process(void *argument)
    printf("RS-485 is Activated\n");
 	while (1)
 	{
-      uint8_t  tx485_id;
+      int  tx485_id;
 
       ret = read(rs485_fd, &recv_cmd, 1);
       if(ret <= 0) 
@@ -12966,14 +13088,25 @@ void *uart6_process(void *argument)
       FD_ZERO(&readfds);
       FD_SET(uartfd, &readfds);
 
-      if (select((uartfd + 1), &readfds, NULL, NULL, &timeout) < 0)
+      if ((ret = select((uartfd + 1), &readfds, NULL, NULL, &timeout)) < 0)
       {
          fprintf(stderr, "select error when command is received from cmd_fifo:%d\n", errno);
          continue;
       }
 
       memset(RxBuff, 0x00, 100);
-      if(FD_ISSET(uartfd, &readfds))
+      if(ret == 0)
+      {
+         RxBuff[2] = 32;
+         #if 0
+         RxBuff[3] = 0xFF;
+         RxBuff[4] = 0x0F;
+         RxBuff[5] = 0xFF;
+         RxBuff[6] = 0x0F;
+         #endif
+         GetADCValueByIndex(tx485_id, (uint8_t *)&RxBuff[3], RxBuff[2]/2);
+      }
+      else if(FD_ISSET(uartfd, &readfds))
       {
          rxlength = 0;
          //memset(RxBuff, 0x00, 100);
@@ -13050,17 +13183,17 @@ void clean_process2(time_t cticks)
 {
    int         i;
    char        temp[64] = {0};
-   struct tm   *lt_clean;
+   struct tm   lt_clean;
    time_t      ticks_clean;
 
    // Delete daily data of 35 ~ 60 days before
    for(i = 0;  i < 15;  i++)
    {
       ticks_clean = cticks - ((35+i) * 24 * 60 * 60);   // 35 days before
-      lt_clean = localtime(&ticks_clean);
+      localtime_r(&ticks_clean, &lt_clean);
 
-      printf("CLEANER:(RCVD):data_tm_day_save = %d/%d\n", lt_clean->tm_mon+1, lt_clean->tm_mday);
-      sprintf(temp, "/root/delfile2.sh %02d %02d", lt_clean->tm_mon+1, lt_clean->tm_mday);
+      printf("CLEANER:(RCVD):data_tm_day_save = %d/%d\n", lt_clean.tm_mon+1, lt_clean.tm_mday);
+      sprintf(temp, "/root/delfile2.sh %02d %02d", lt_clean.tm_mon+1, lt_clean.tm_mday);
       system(temp);
    }
 }
@@ -13355,12 +13488,12 @@ void basic_timer( void )
    if (write(display_fifo_wfd, (char *)&cmd, 1) < 0) // to wait time event
       printf("Writing data to display_fifo is failed!:%d\n", errno);
 
-   if((TimeTick%2) == 0)
+   //if((TimeTick%2) == 0)
    {
       if (write(rs485_fifo_wfd, (char *)&cmd, 1) < 0) // to wait time event
          printf("Writing data to rs485_fifo is failed!:%d\n", errno);
 
-      #ifdef RS485_2ND
+      #ifdef xxxRS485_2ND
       if (write(rs485_2_fifo_wfd, (char *)&cmd, 1) < 0) // to wait time event
          printf("Writing data to rs485_fifo is failed!:%d\n", errno);
       #endif
@@ -13386,6 +13519,12 @@ void basic_timer( void )
    if(++TimeTick >= 20)    // every 5sec
    {
       TimeTick = 0;
+
+      #ifdef RS485_2ND
+      if (write(rs485_2_fifo_wfd, (char *)&cmd, 1) < 0) // to wait time event
+         printf("Writing data to rs485_fifo is failed!:%d\n", errno);
+      #endif
+
       //if(TimeTickB == 0)
       //{
       //   TimeTickB = 10;   // 50sec waiting time
@@ -13437,6 +13576,63 @@ int createTimer( timer_t *timerID, int sec, int msec, void *func )
    return 0;  
 }
 
+int connect_with_timeout(int sockfd, const struct sockaddr *addr, socklen_t addrlen, int timeout_sec)
+{
+   int            flags, ret;
+   fd_set         writefds;
+   struct timeval tv;
+
+   flags = fcntl(sockfd, F_GETFL, 0);
+   if (flags < 0)
+      return -1;
+
+   // 1) 소켓을 non-blocking 모드로 변경
+   if (fcntl(sockfd, F_SETFL, flags | O_NONBLOCK) < 0)
+      return -1;
+
+   // 2) connect 호출 (즉시 리턴)
+   ret = connect(sockfd, addr, addrlen);
+   if (ret == 0) {
+      // 즉시 연결 성공
+      fcntl(sockfd, F_SETFL, flags);  // 원래 상태 복원
+      return 0;
+   }
+   else if (errno != EINPROGRESS) {
+      // 연결 실패
+      return -1;
+   }
+
+   // 3) select()로 연결 완료 대기
+   FD_ZERO(&writefds);
+   FD_SET(sockfd, &writefds);
+
+   tv.tv_sec = timeout_sec;
+   tv.tv_usec = 0;
+
+   ret = select(sockfd + 1, NULL, &writefds, NULL, &tv);
+   if (ret <= 0) {
+      // 타임아웃 혹은 select 에러
+      errno = (ret == 0) ? ETIMEDOUT : errno;
+      return -1;
+   }
+
+   // 4) 연결 결과 확인
+   int err = 0;
+   socklen_t len = sizeof(err);
+   if (getsockopt(sockfd, SOL_SOCKET, SO_ERROR, &err, &len) < 0) {
+      return -1;
+   }
+   if (err != 0) {
+      errno = err;
+      return -1;
+   }
+
+   // 5) 원래 블로킹 모드로 복원
+   fcntl(sockfd, F_SETFL, flags);
+
+   return 0;  // 성공
+}
+
 void Check_Server(void)
 {
    struct sockaddr_in  remote_addr;
@@ -13446,7 +13642,7 @@ void Check_Server(void)
    char  ip[32] = {0};
    char  port[6] = {0};
    char  eot[2] = {0x04, 0x00};
-   char  temp[32] = {0};
+   char  temp[64] = {0};
    FILE  *fp = NULL;
    char  *lines;
 
@@ -13458,19 +13654,12 @@ void Check_Server(void)
       sockfd = socket(AF_INET, SOCK_STREAM, 0);
       if ( sockfd != -1 )
       {
-         struct timeval timeout;
-
-         timeout.tv_sec = 30;  // 30sec
-         timeout.tv_usec = 0;
-         setsockopt(sockfd, SOL_SOCKET, SO_SNDTIMEO, (char *)&timeout, sizeof(timeout));
-
-         setsockopt(sockfd, SOL_SOCKET, SO_REUSEADDR | SO_REUSEPORT, &opt, sizeof(opt));
          memset(&remote_addr, 0, sizeof(remote_addr));
          remote_addr.sin_family = AF_INET;
          remote_addr.sin_addr.s_addr = inet_addr(ip);
          remote_addr.sin_port = htons(atoi(port));
 
-         if ( connect(sockfd, (struct sockaddr*)&remote_addr, sizeof(remote_addr)) == 0 )
+         if ( connect_with_timeout(sockfd, (struct sockaddr*)&remote_addr, sizeof(remote_addr), 30) == 0 )
          {
             write(sockfd, eot, 1);
             LinkStatus = 1;
@@ -13514,14 +13703,14 @@ void Make_Real_DataN(time_t tick1)
    struct tm   *lt_data;
    struct tm   cur_time;
 
-   int         i, j, ch, idx, ret;
+   int         i, j, k, ch, idx, ret;
    int         ptr_5sec;   // 0 ~ 59
    int         ptr_5min;   // 0 ~ 5
    int         data5ptr;   // 0 ~ 287
    int         data30ptr;  // 0 ~ 47
 
-   REPORTDATA  *M5Data;
-   REPORTDATA  *M30Data;
+   REPORTDATAINT  *M5Data;
+   REPORTDATAINT  *M30Data;
    STATUSData  *M5Status;
    STATUSData  *M30Status;
    ChimneyData *CData;
@@ -13532,15 +13721,9 @@ void Make_Real_DataN(time_t tick1)
    FILE        *fp = NULL;
    char        temp[128] = {0};
 
-   uint8_t     flag_tnoh_needed;
+   int         flag_tnoh_needed;
 
-   lt_data = localtime(&tick1);
-   cur_time.tm_year = lt_data->tm_year;
-   cur_time.tm_mon  = lt_data->tm_mon;
-   cur_time.tm_mday = lt_data->tm_mday;
-   cur_time.tm_hour = lt_data->tm_hour;
-   cur_time.tm_min  = lt_data->tm_min;
-   cur_time.tm_sec  = lt_data->tm_sec;
+   localtime_r(&tick1, &cur_time);
 
    ptr_5min = ((cur_time.tm_min%30) / 5);   // 5분 자료 생성 pointer --> 00분, 05분, 10분, 15분, 20분, 25분
    ptr_mon = cur_time.tm_mon + 1 - 1;
@@ -13590,11 +13773,11 @@ void Make_Real_DataN(time_t tick1)
          M5Status = &CData->Rep5Min[ptr_5min].Status[ch];
          if ( M5Status->State == 0xFF ) continue;
       
-         printf("Rep5Min Data[%d] : CH[%d] -> State = %d, Operation = %d, PStatus = %d, FacCode = %s, PFacCode = %s, Value = %d\n",
-                ptr_5min, ch, M5Status->State, M5Status->Operation, M5Status->PStatus, M5Status->FacCode, M5Status->PFacCode, M5Status->Value);
+         //printf("Rep5Min Data[%d] : CH[%d] -> State = %d, Operation = %d, PStatus = %d, FacCode = %s, PFacCode = %s, Value = %d\n",
+         //       ptr_5min, ch, M5Status->State, M5Status->Operation, M5Status->PStatus, M5Status->FacCode, M5Status->PFacCode, M5Status->Value);
       }
 
-      M5Data = &data5min;
+      M5Data = &data5minInt;
       M5Data->Process = '0';  // 생성
       if(transmode[0] == 0 && TransTime[0] == 9999)   M5Data->Process = '1';  // 생성
       
@@ -13619,31 +13802,34 @@ void Make_Real_DataN(time_t tick1)
          }
       }
    
-      ret = 0;
-      for(idx = 0;  idx < 4;  idx++)
+      for(k = 0;  k < eTransNum[i];  k++)
       {
-         if(E5Min[i][(cur_time.tm_min%30) / 5].Trans[idx] & 0x80)
+         ret = 0;
+         for(idx = 0;  idx < 4;  idx++)
          {
-            ret = 1;
-            break;
+            if(E5MinInt[i][k][(cur_time.tm_min%30) / 5].Trans[idx] & 0x80)
+            {
+               ret = 1;
+               break;
+            }
          }
-      }
-      if(ret == 1)
-      {
-         M5Status = &E5Min[i][(cur_time.tm_min%30) / 5].Status;
-         if(M5Status->State == 4 || M5Status->State == 2)   M5Status->Value = 0;
-   
-         if(M5Status->FacCode[0]  == 'E') strncpy(M5Data->EItem[i].Fcode, M5Status->FacCode, 5);
-         else                             strncpy(M5Data->EItem[i].Fcode, "     ", 5);
-         if(M5Status->PFacCode[0] == 'E' || M5Status->PFacCode[0] == 'P' || M5Status->PFacCode[0] == 'F')
-            strncpy(M5Data->EItem[i].Pcode, M5Status->PFacCode, 5);
-         else
-            strncpy(M5Data->EItem[i].Pcode, "     ", 5);
-         sprintf(M5Data->EItem[i].Mvalue, "%6.2f", ((double)M5Status->Value / 10.0));
-         M5Data->EItem[i].Icode = E5Min[i][(cur_time.tm_min%30) / 5].Info.Type[1];  // 측정항목
-         M5Data->EItem[i].Dstate = (char)(M5Status->State + '0');                   // 자료상태
-         M5Data->EItem[i].Rstate = (char)(M5Status->Operation + '0');               // 가동상태
-         M5Data->EItem[i].Pstate = (char)(M5Status->PStatus + '0');                 // 방지시설정상여부
+         if(ret == 1)
+         {
+            M5Status = &E5MinInt[i][k][(cur_time.tm_min%30) / 5].Status;
+            if(M5Status->State == 4 || M5Status->State == 2)   M5Status->Value = 0;
+      
+            if(M5Status->FacCode[0]  == 'E') strncpy(M5Data->EItem[i][k].Fcode, M5Status->FacCode, 5);
+            else                             strncpy(M5Data->EItem[i][k].Fcode, "     ", 5);
+            if(M5Status->PFacCode[0] == 'E' || M5Status->PFacCode[0] == 'P' || M5Status->PFacCode[0] == 'F')
+               strncpy(M5Data->EItem[i][k].Pcode, M5Status->PFacCode, 5);
+            else
+               strncpy(M5Data->EItem[i][k].Pcode, "     ", 5);
+            sprintf(M5Data->EItem[i][k].Mvalue, "%6.2f", ((double)M5Status->Value / 10.0));
+            M5Data->EItem[i][k].Icode = E5MinInt[i][k][(cur_time.tm_min%30) / 5].Info.Type[1];  // 측정항목
+            M5Data->EItem[i][k].Dstate = (char)(M5Status->State + '0');                         // 자료상태
+            M5Data->EItem[i][k].Rstate = (char)(M5Status->Operation + '0');                     // 가동상태
+            M5Data->EItem[i][k].Pstate = (char)(M5Status->PStatus + '0');                       // 방지시설정상여부
+         }
       }
    
       ret = 0;
@@ -13670,28 +13856,31 @@ void Make_Real_DataN(time_t tick1)
          M5Data->FItem[i].Pstate = (char)(M5Status->PStatus + '0');                 // 방지시설정상여부
       }
    
-      ret = 0;
-      for(idx = 0;  idx < 4;  idx++)
+      for(k = 0;  k < TransNum[i];  k++)
       {
-         if(P5Min[i][(cur_time.tm_min%30) / 5].Trans[idx] & 0x80)
+         ret = 0;
+         for(idx = 0;  idx < 4;  idx++)
          {
-            ret = 1;
-            break;
+            if(P5MinInt[i][k][(cur_time.tm_min%30) / 5].Trans[idx] & 0x80)
+            {
+               ret = 1;
+               break;
+            }
          }
-      }
-      if(ret == 1)
-      {
-         M5Status = &P5Min[i][(cur_time.tm_min%30) / 5].Status;
-         if(M5Status->State == 4 || M5Status->State == 2)   M5Status->Value = 0;
-      
-         if(M5Status->FacCode[0]  == 'P') strncpy(M5Data->PItem[i].Fcode, M5Status->FacCode, 5);
-         else                             strncpy(M5Data->PItem[i].Fcode, "     ", 5);
-         strncpy(M5Data->PItem[i].Pcode, "     ", 5);
-         sprintf(M5Data->PItem[i].Mvalue, "%6.2f", ((double)M5Status->Value / 10.0));
-         M5Data->PItem[i].Icode = P5Min[i][(cur_time.tm_min%30) / 5].Info.Type[1];  // 측정항목
-         M5Data->PItem[i].Dstate = (char)(M5Status->State + '0');                   // 자료상태
-         M5Data->PItem[i].Rstate = (char)(M5Status->Operation + '0');               // 가동상태
-         M5Data->PItem[i].Pstate = (char)(M5Status->PStatus + '0');                 // 방지시설정상여부
+         if(ret == 1)
+         {
+            M5Status = &P5MinInt[i][k][(cur_time.tm_min%30) / 5].Status;
+            if(M5Status->State == 4 || M5Status->State == 2)   M5Status->Value = 0;
+         
+            if(M5Status->FacCode[0]  == 'P') strncpy(M5Data->PItem[i][k].Fcode, M5Status->FacCode, 5);
+            else                             strncpy(M5Data->PItem[i][k].Fcode, "     ", 5);
+            strncpy(M5Data->PItem[i][k].Pcode, "     ", 5);
+            sprintf(M5Data->PItem[i][k].Mvalue, "%6.2f", ((double)M5Status->Value / 10.0));
+            M5Data->PItem[i][k].Icode = P5MinInt[i][k][(cur_time.tm_min%30) / 5].Info.Type[1];  // 측정항목
+            M5Data->PItem[i][k].Dstate = (char)(M5Status->State + '0');                   // 자료상태
+            M5Data->PItem[i][k].Rstate = (char)(M5Status->Operation + '0');               // 가동상태
+            M5Data->PItem[i][k].Pstate = (char)(M5Status->PStatus + '0');                 // 방지시설정상여부
+         }
       }
 
       sprintf(filename, "%s/saveF/%02d/%02d/%03d.txt", DataPath[i], cur_time.tm_mon + 1, cur_time.tm_mday, data5ptr);
@@ -13717,27 +13906,30 @@ void Make_Real_DataN(time_t tick1)
                memset(temp, 0, sizeof(temp));
                sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", M5Data->Item[ch].Fcode, M5Data->Item[ch].Pcode, M5Data->Item[ch].Mvalue,
                        M5Data->Item[ch].Icode, M5Data->Item[ch].Dstate, M5Data->Item[ch].Rstate, M5Data->Item[ch].Pstate);
-               printf("DATA:ch = %2d, temp = %s", ch, temp);
+               printf("DATA:ch = %3d, %s", ch, temp);
                fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
             }
          }
    
-         ret = 0;
-         for(ch = 0;  ch < 4;  ch++)
+         for(k = 0;  k < eTransNum[i];  k++)
          {
-            if(E5Min[i][(cur_time.tm_min%30) / 5].Trans[ch] & 0x80)
+            ret = 0;
+            for(ch = 0;  ch < 4;  ch++)
             {
-               ret = 1;
-               break;
+               if(E5MinInt[i][k][(cur_time.tm_min%30) / 5].Trans[ch] & 0x80)
+               {
+                  ret = 1;
+                  break;
+               }
             }
-         }
-         if(ret == 1)
-         {
-            memset(temp, 0, sizeof(temp));
-            sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", M5Data->EItem[i].Fcode, M5Data->EItem[i].Pcode, M5Data->EItem[i].Mvalue,
-                    M5Data->EItem[i].Icode, M5Data->EItem[i].Dstate, M5Data->EItem[i].Rstate, M5Data->EItem[i].Pstate);
-            printf("DATA:TR-E ->  temp = %s", temp);
-            fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+            if(ret == 1)
+            {
+               memset(temp, 0, sizeof(temp));
+               sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", M5Data->EItem[i][k].Fcode, M5Data->EItem[i][k].Pcode, M5Data->EItem[i][k].Mvalue,
+                       M5Data->EItem[i][k].Icode, M5Data->EItem[i][k].Dstate, M5Data->EItem[i][k].Rstate, M5Data->EItem[i][k].Pstate);
+               printf("DATA:TR-E -> %s", temp);
+               fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+            }
          }
          
          ret = 0;
@@ -13754,26 +13946,29 @@ void Make_Real_DataN(time_t tick1)
             memset(temp, 0, sizeof(temp));
             sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", M5Data->FItem[i].Fcode, M5Data->FItem[i].Pcode, M5Data->FItem[i].Mvalue,
                     M5Data->FItem[i].Icode, M5Data->FItem[i].Dstate, M5Data->FItem[i].Rstate, M5Data->FItem[i].Pstate);
-            printf("DATA:TR-F ->  temp = %s", temp);
+            printf("DATA:TR-F -> %s", temp);
             fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
          }
          
-         ret = 0;
-         for(ch = 0;  ch < 4;  ch++)
+         for(k = 0;  k < TransNum[i];  k++)
          {
-            if(P5Min[i][(cur_time.tm_min%30) / 5].Trans[ch] & 0x80)
+            ret = 0;
+            for(ch = 0;  ch < 4;  ch++)
             {
-               ret = 1;
-               break;
+               if(P5MinInt[i][k][(cur_time.tm_min%30) / 5].Trans[ch] & 0x80)
+               {
+                  ret = 1;
+                  break;
+               }
             }
-         }
-         if(ret == 1)
-         {
-            memset(temp, 0, sizeof(temp));
-            sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", M5Data->PItem[i].Fcode, M5Data->PItem[i].Pcode, M5Data->PItem[i].Mvalue,
-                    M5Data->PItem[i].Icode, M5Data->PItem[i].Dstate, M5Data->PItem[i].Rstate, M5Data->PItem[i].Pstate);
-            printf("DATA:TR-P ->  temp = %s", temp);
-            fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+            if(ret == 1)
+            {
+               memset(temp, 0, sizeof(temp));
+               sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", M5Data->PItem[i][k].Fcode, M5Data->PItem[i][k].Pcode, M5Data->PItem[i][k].Mvalue,
+                       M5Data->PItem[i][k].Icode, M5Data->PItem[i][k].Dstate, M5Data->PItem[i][k].Rstate, M5Data->PItem[i][k].Pstate);
+               printf("DATA:TR-P -> %s", temp);
+               fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+            }
          }
          fclose(fp);
    
@@ -13799,11 +13994,11 @@ void Make_Real_DataN(time_t tick1)
             M30Status = &CData->Rep30Min.Status[ch];
             if (M30Status->State == 0xFF ) continue;
 
-            printf("Rep30Min Data [%d] : State = %d, Operation = %d, PStatus = %d, FacCode = %s, PFacCode = %s, Value = %d\n", ch,
-                   M30Status->State, M30Status->Operation, M30Status->PStatus, M30Status->FacCode, M30Status->PFacCode, M30Status->Value);
+            //printf("Rep30Min Data [%d] : State = %d, Operation = %d, PStatus = %d, FacCode = %s, PFacCode = %s, Value = %d\n", ch,
+            //       M30Status->State, M30Status->Operation, M30Status->PStatus, M30Status->FacCode, M30Status->PFacCode, M30Status->Value);
          }
    
-         M30Data = &data30min;
+         M30Data = &data30minInt;
          M30Data->Process = '0'; // 생성
          if(transmode[i] == 2 && TransTime[i] == 9999)   M30Data->Process = '1';  // 완결
    
@@ -13836,50 +14031,55 @@ void Make_Real_DataN(time_t tick1)
    
                   if(flag_tnoh_needed == 1)
                   {
-                     TNOHS *tnohs = &tnoh30min.Item[ch];
+                     TNOHS *tnohs = &tnoh30minInt.Item[ch];
    
                      strncpy(tnohs->Fcode, M30Data->Item[ch].Fcode, 5);
                      tnohs->Icode = M30Data->Item[ch].Icode;
                      tnohs->Rstate = M30Data->Item[ch].Rstate;
                      tnohs->Pstate = M30Data->Item[ch].Pstate;
+                     sprintf(temp, "%s,%c,%c,%c\n", tnohs->Fcode, tnohs->Icode, tnohs->Rstate, tnohs->Pstate);
+                     //printf("JONATHAN:ch = %2d, temp = %s", ch, temp);
                   }
                }
             }
          }
-   
-         ret = 0;
-         for(ch = 0;  ch < 4;  ch++)
+
+         for(k = 0;  k < eTransNum[i];  k++)
          {
-            if(E30Min[i].Trans[ch] & 0x80)
+            ret = 0;
+            for(ch = 0;  ch < 4;  ch++)
             {
-               ret = 1;
-               break;
-            }
-         }
-         if(ret == 1)
-         {
-            M30Status = &E30Min[i].Status;
-            if(M30Status->State == 4 || M30Status->State == 2)   M30Status->Value = 0;
-            strcpy(M30Data->EItem[i].Fcode, M30Status->FacCode);
-            strcpy(M30Data->EItem[i].Pcode, M30Status->PFacCode);
-            sprintf(M30Data->EItem[i].Mvalue, "%6.2f", ((double)M30Status->Value / 10.0));
-            M30Data->EItem[i].Icode = E30Min[i].Info.Type[1];                // 측정항목
-            M30Data->EItem[i].Dstate = (char)(M30Status->State + '0');       // 자료상태
-            M30Data->EItem[i].Rstate = (char)(M30Status->Operation + '0');   // 가동상태
-            M30Data->EItem[i].Pstate = (char)(M30Status->PStatus + '0');     // 방지시설정상여부
-            if(M30Data->EItem[i].Fcode[0] == 'E' && M30Status->PFacCode[0] != ' ')
-            {  // 가동상태 (0:미가동, 1~6:가동)
-               if( M30Data->EItem[i].Rstate >= '1' && M30Data->EItem[i].Rstate <= '5') flag_tnoh_needed = 1;   // 부분가동
-               j = M30Data->EItem[i].Pstate;    // 방지시설정상여부 (0:비정상, 1:정상, 3:해당없음, 8:비정상유예, 9:비정상유예)
-               if(j == '0' || j == '8' || j == '9' )                                   flag_tnoh_needed = 1;   // 비정상 또는 비정상유예
-               if(flag_tnoh_needed == 1)
+               if(E30MinInt[i][k].Trans[ch] & 0x80)
                {
-                  TNOHS *tnohs = &tnoh30min.EItem;
-   
-                  strncpy(tnohs->Fcode, M30Data->EItem[i].Fcode, 5);
-                  tnohs->Icode = M30Data->EItem[i].Icode;
-                  tnohs->Rstate = M30Data->EItem[i].Rstate;
-                  tnohs->Pstate = M30Data->EItem[i].Pstate;
+                  ret = 1;
+                  break;
+               }
+            }
+            if(ret == 1)
+            {
+               M30Status = &E30MinInt[i][k].Status;
+               if(M30Status->State == 4 || M30Status->State == 2)   M30Status->Value = 0;
+               strcpy(M30Data->EItem[i][k].Fcode, M30Status->FacCode);
+               strcpy(M30Data->EItem[i][k].Pcode, M30Status->PFacCode);
+               sprintf(M30Data->EItem[i][k].Mvalue, "%6.2f", ((double)M30Status->Value / 10.0));
+               M30Data->EItem[i][k].Icode = E30MinInt[i][k].Info.Type[1];                // 측정항목
+               M30Data->EItem[i][k].Dstate = (char)(M30Status->State + '0');       // 자료상태
+               M30Data->EItem[i][k].Rstate = (char)(M30Status->Operation + '0');   // 가동상태
+               M30Data->EItem[i][k].Pstate = (char)(M30Status->PStatus + '0');     // 방지시설정상여부
+               if(M30Data->EItem[i][k].Fcode[0] == 'E' && M30Status->PFacCode[0] != ' ')
+               {  // 가동상태 (0:미가동, 1~6:가동)
+                  if( M30Data->EItem[i][k].Rstate >= '1' && M30Data->EItem[i][k].Rstate <= '5') flag_tnoh_needed = 1;   // 부분가동
+                  j = M30Data->EItem[i][k].Pstate;    // 방지시설정상여부 (0:비정상, 1:정상, 3:해당없음, 8:비정상유예, 9:비정상유예)
+                  if(j == '0' || j == '8' || j == '9' )                                   flag_tnoh_needed = 1;   // 비정상 또는 비정상유예
+                  if(flag_tnoh_needed == 1)
+                  {
+                     TNOHS *tnohs = &tnoh30minInt.EItem[k];
+      
+                     strncpy(tnohs->Fcode, M30Data->EItem[i][k].Fcode, 5);
+                     tnohs->Icode = M30Data->EItem[i][k].Icode;
+                     tnohs->Rstate = M30Data->EItem[i][k].Rstate;
+                     tnohs->Pstate = M30Data->EItem[i][k].Pstate;
+                  }
                }
             }
          }
@@ -13905,28 +14105,31 @@ void Make_Real_DataN(time_t tick1)
             M30Data->FItem[i].Rstate = (char)(M30Status->Operation + '0');   // 가동상태
             M30Data->FItem[i].Pstate = (char)(M30Status->PStatus + '0');     // 방지시설정상여부
           }
-   
-         ret = 0;
-         for(ch = 0;  ch < 4;  ch++)
+
+         for(k = 0;  k < TransNum[i];  k++)
          {
-            if(P30Min[i].Trans[ch] & 0x80)
+            ret = 0;
+            for(ch = 0;  ch < 4;  ch++)
             {
-               ret = 1;
-               break;
+               if(P30MinInt[i][k].Trans[ch] & 0x80)
+               {
+                  ret = 1;
+                  break;
+               }
+            }
+            if(ret == 1)
+            {
+               M30Status = &P30MinInt[i][k].Status;
+               if(M30Status->State == 4 || M30Status->State == 2)   M30Status->Value = 0;
+               strcpy(M30Data->PItem[i][k].Fcode, M30Status->FacCode);
+               strcpy(M30Data->PItem[i][k].Pcode, M30Status->PFacCode);
+               sprintf(M30Data->PItem[i][k].Mvalue, "%6.2f", ((double)M30Status->Value / 10.0));
+               M30Data->PItem[i][k].Icode = P30MinInt[i][k].Info.Type[1];                // 측정항목
+               M30Data->PItem[i][k].Dstate = (char)(M30Status->State + '0');       // 자료상태
+               M30Data->PItem[i][k].Rstate = (char)(M30Status->Operation + '0');   // 가동상태
+               M30Data->PItem[i][k].Pstate = (char)(M30Status->PStatus + '0');     // 방지시설정상여부
             }
          }
-         if(ret == 1)
-         {
-            M30Status = &P30Min[i].Status;
-            if(M30Status->State == 4 || M30Status->State == 2)   M30Status->Value = 0;
-            strcpy(M30Data->PItem[i].Fcode, M30Status->FacCode);
-            strcpy(M30Data->PItem[i].Pcode, M30Status->PFacCode);
-            sprintf(M30Data->PItem[i].Mvalue, "%6.2f", ((double)M30Status->Value / 10.0));
-            M30Data->PItem[i].Icode = P30Min[i].Info.Type[1];                // 측정항목
-            M30Data->PItem[i].Dstate = (char)(M30Status->State + '0');       // 자료상태
-            M30Data->PItem[i].Rstate = (char)(M30Status->Operation + '0');   // 가동상태
-            M30Data->PItem[i].Pstate = (char)(M30Status->PStatus + '0');     // 방지시설정상여부
-          }
    
          sprintf(filename, "%s/saveH/%02d/%02d/%03d.txt", DataPath[i], cur_time.tm_mon + 1, cur_time.tm_mday, data30ptr);
          printf("DATA:filename = %s\n", filename);
@@ -13954,27 +14157,30 @@ void Make_Real_DataN(time_t tick1)
                   memset(temp, 0, sizeof(temp));
                   sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", M30Data->Item[ch].Fcode, M30Data->Item[ch].Pcode, M30Data->Item[ch].Mvalue,
                           M30Data->Item[ch].Icode, M30Data->Item[ch].Dstate, M30Data->Item[ch].Rstate, M30Data->Item[ch].Pstate);
-                  printf("DATA:ch = %2d, temp = %s", ch, temp);
+                  printf("DATA:ch = %03d, %s", ch, temp);
                   fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
                }
             }
    
-            ret = 0;
-            for(ch = 0;  ch < 4;  ch++)
+            for(k = 0;  k < eTransNum[i];  k++)
             {
-               if(E30Min[i].Trans[ch] & 0x80)
+               ret = 0;
+               for(ch = 0;  ch < 4;  ch++)
                {
-                  ret = 1;
-                  break;
+                  if(E30MinInt[i][k].Trans[ch] & 0x80)
+                  {
+                     ret = 1;
+                     break;
+                  }
                }
-            }
-            if(ret == 1)
-            {
-               memset(temp, 0, sizeof(temp));
-               sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", M30Data->EItem[i].Fcode, M30Data->EItem[i].Pcode, M30Data->EItem[i].Mvalue,
-                       M30Data->EItem[i].Icode, M30Data->EItem[i].Dstate, M30Data->EItem[i].Rstate, M30Data->EItem[i].Pstate);
-               printf("DATA:TR-E ->  temp = %s", temp);
-               fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+               if(ret == 1)
+               {
+                  memset(temp, 0, sizeof(temp));
+                  sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", M30Data->EItem[i][k].Fcode, M30Data->EItem[i][k].Pcode, M30Data->EItem[i][k].Mvalue,
+                          M30Data->EItem[i][k].Icode, M30Data->EItem[i][k].Dstate, M30Data->EItem[i][k].Rstate, M30Data->EItem[i][k].Pstate);
+                  printf("DATA:TR-E -> %s", temp);
+                  fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+               }
             }
    
             ret = 0;
@@ -13991,26 +14197,29 @@ void Make_Real_DataN(time_t tick1)
                memset(temp, 0, sizeof(temp));
                sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", M30Data->FItem[i].Fcode, M30Data->FItem[i].Pcode, M30Data->FItem[i].Mvalue,
                        M30Data->FItem[i].Icode, M30Data->FItem[i].Dstate, M30Data->FItem[i].Rstate, M30Data->FItem[i].Pstate);
-               printf("DATA:TR-F ->  temp = %s", temp);
+               printf("DATA:TR-F -> %s", temp);
                fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
             }
    
-            ret = 0;
-            for(ch = 0;  ch < 4;  ch++)
+            for(k = 0;  k < TransNum[i];  k++)
             {
-               if(P30Min[i].Trans[ch] & 0x80)
+               ret = 0;
+               for(ch = 0;  ch < 4;  ch++)
                {
-                  ret = 1;
-                  break;
+                  if(P30MinInt[i][k].Trans[ch] & 0x80)
+                  {
+                     ret = 1;
+                     break;
+                  }
                }
-            }
-            if(ret == 1)
-            {
-               memset(temp, 0, sizeof(temp));
-               sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", M30Data->PItem[i].Fcode, M30Data->PItem[i].Pcode, M30Data->PItem[i].Mvalue,
-                       M30Data->PItem[i].Icode, M30Data->PItem[i].Dstate, M30Data->PItem[i].Rstate, M30Data->PItem[i].Pstate);
-               printf("DATA:TR-P ->  temp = %s", temp);
-               fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+               if(ret == 1)
+               {
+                  memset(temp, 0, sizeof(temp));
+                  sprintf(temp, "%s,%s,%s,%c,%c,%c,%c\n", M30Data->PItem[i][k].Fcode, M30Data->PItem[i][k].Pcode, M30Data->PItem[i][k].Mvalue,
+                          M30Data->PItem[i][k].Icode, M30Data->PItem[i][k].Dstate, M30Data->PItem[i][k].Rstate, M30Data->PItem[i][k].Pstate);
+                  printf("DATA:TR-P -> %s", temp);
+                  fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+               }
             }
             fclose(fp);
    
@@ -14019,7 +14228,7 @@ void Make_Real_DataN(time_t tick1)
             //---------------------------------------------------------------------------------------------------------------------------------------------------------------
             if ( flag_tnoh_needed == 1 )
             {
-               REPORTTNOH *tnohs = &tnoh30min;
+               REPORTTNOHINT *tnohs = &tnoh30minInt;
    
                tnohs->Process = '0'; // 생성
                sprintf(tnohs->Datetime, "%s%02d", datetime, cur_time.tm_min - 29);
@@ -14038,30 +14247,33 @@ void Make_Real_DataN(time_t tick1)
                      if((AdcInfoInt[ch].Chimney & (1 << i)) == 0)
                         continue;
 
-                     if(data30min.Item[ch].Fcode[0] == 'E' && CData->CHInfo[ch].CType == 4)
+                     if(tnohs->Item[ch].Fcode[0] == 'E' && CData->CHInfo[ch].CType == 4)
                      {
                         memset(temp, 0, sizeof(temp));
                         sprintf(temp, "%s,%c,%c,%c\n", tnohs->Item[ch].Fcode, tnohs->Item[ch].Icode, tnohs->Item[ch].Rstate, tnohs->Item[ch].Pstate);
-                        printf("DATA:ch = %2d, temp = %s", ch, temp);
+                        //printf("DATA:ch = %2d, temp = %s", ch, temp);
                         fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
                      }
                   }
    
-                  ret = 0;
-                  for(ch = 0;  ch < 4;  ch++)
+                  for(k = 0;  k < eTransNum[i];  k++)
                   {
-                     if(E30Min[i].Trans[ch] & 0x80)
+                     ret = 0;
+                     for(ch = 0;  ch < 4;  ch++)
                      {
-                        ret = 1;
-                        break;
+                        if(E30MinInt[i][k].Trans[ch] & 0x80)
+                        {
+                           ret = 1;
+                           break;
+                        }
                      }
-                  }
-                  if(ret == 1)
-                  {
-                     memset(temp, 0, sizeof(temp));
-                     sprintf(temp, "%s,%c,%c,%c\n", tnohs->EItem.Fcode, tnohs->EItem.Icode, tnohs->EItem.Rstate, tnohs->EItem.Pstate);
-                     printf("DATA:TR-E ->  temp = %s", temp);
-                     fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+                     if(ret == 1)
+                     {
+                        memset(temp, 0, sizeof(temp));
+                        sprintf(temp, "%s,%c,%c,%c\n", tnohs->EItem[k].Fcode, tnohs->EItem[k].Icode, tnohs->EItem[k].Rstate, tnohs->EItem[k].Pstate);
+                        printf("DATA:TR-E ->  temp = %s", temp);
+                        fputs(temp, fp); // 시설코드, 방지코드, 측정값, 측정항목, 자료상태, 가동상태, 방지시설정상여부
+                     }
                   }
                   fclose(fp);
                }
@@ -14094,15 +14306,9 @@ void Make_Real_Data(time_t tick1)
    FILE        *fp = NULL;
    char        temp[128] = {0};
 
-   uint8_t     flag_tnoh_needed;
+   int         flag_tnoh_needed;
 
-   lt_data = localtime(&tick1);
-   cur_time.tm_year = lt_data->tm_year;
-   cur_time.tm_mon  = lt_data->tm_mon;
-   cur_time.tm_mday = lt_data->tm_mday;
-   cur_time.tm_hour = lt_data->tm_hour;
-   cur_time.tm_min  = lt_data->tm_min;
-   cur_time.tm_sec  = lt_data->tm_sec;
+   localtime_r(&tick1, &cur_time);
 
    ptr_5min = ((cur_time.tm_min%30) / 5);   // 5분 자료 생성 pointer --> 00분, 05분, 10분, 15분, 20분, 25분
    ptr_mon = cur_time.tm_mon + 1 - 1;
@@ -14588,7 +14794,7 @@ void Make_Real_Data(time_t tick1)
                   
                   for ( ch = FirstCH[idx]; ch < LastCH[idx]; ch++ )
                   {
-                     if(data30min.Item[ch].Fcode[0] == 'E' && CHInfo[ch].CType == 4)
+                     if(tnohs->Item[ch].Fcode[0] == 'E' && CHInfo[ch].CType == 4)
                      {
                         memset(temp, 0, sizeof(temp));
                         sprintf(temp, "%s,%c,%c,%c\n", tnohs->Item[ch].Fcode, tnohs->Item[ch].Icode, tnohs->Item[ch].Rstate, tnohs->Item[ch].Pstate);
@@ -14639,7 +14845,7 @@ int main(int argc, char **argv)
 
    char        filename[64] = {0};
    char        temp[128] = {0};
-   int         i, j, ch, idx;
+   int         i, j, k, ch, idx;
    char        *lines;
 
    REPORTDATA  *M5Data;
@@ -14664,18 +14870,41 @@ int main(int argc, char **argv)
    //--------------------------------------------------------------------------------------------------------
    for(i = 0;  i < MAX_SS;  i++)
    {
-      if(i == 0)        fp = fopen("/setup/transmode.txt", "r");
-      else if(i == 1)   fp = fopen("/setup/transmode1.txt", "r");
-      else if(i == 2)   fp = fopen("/setup/transmode2.txt", "r");
-      else if(i == 3)   fp = fopen("/setup/transmode3.txt", "r");
+      transmode[i] = 0;
+      TransTime[i] = 9999;
+      TransFlag[i] = 1;
+      TransOKFlag[i] = 0;
 
+      startcnt[i] = 6;
+      stopcnt[i] = 6;
+      StartDely[i] = 30;
+      StopDely[i] = 30;
+
+      flag_data_to_clientB[i] = 0;
+      strcpy(tempSmoke[i], "null");
+      strcpy(SmokeStack[i], "\"null\"");
+
+      if(i == 0)  memset(DataPath[0], 0x00, 10);
+      else        sprintf(DataPath[i], "/gateway%d", i);
+
+      FirstCH[i] = 0;
+      LastCH[i] = 0;
+      TransNum[i] = 0;
+   }
+   LastCH[0] = MAX_CH;
+   //--------------------------------------------------------------------------------------------------------
+   for(i = 0;  i < MAX_SS;  i++)
+   {
+      if(i == 0)        sprintf(filename, "/setup/transmode.txt");
+      else              sprintf(filename, "/setup/transmode%d.txt", i);
+
+      fp = fopen(filename, "r");
+   
       if ( fp == NULL )
       {  // 파일이 없음 ==> 파일을 생성함
          printf("/setup/transmode.txt 파일이 없어 생성함\n");
-         if(i == 0)        system("echo 0 > /setup/transmode.txt");
-         else if(i == 1)   system("echo 0 > /setup/transmode1.txt");
-         else if(i == 2)   system("echo 0 > /setup/transmode2.txt");
-         else if(i == 3)   system("echo 0 > /setup/transmode3.txt");
+         sprintf(temp, "echo 0 > %s", filename);
+         system(temp);
          transmode[i] = 0;
       }
       else
@@ -14684,7 +14913,7 @@ int main(int argc, char **argv)
          transmode[i] = atoi(temp);
          fclose(fp);
       }
-      printf("Transmode[i] = %d\n", i, transmode[i]);
+      printf("Transmode[%d] = %d\n", i, transmode[i]);
    }
    //--------------------------------------------------------------------------------------------------------
    fp = fopen("/setup/gwcode.txt", "r");
@@ -14877,35 +15106,28 @@ int main(int argc, char **argv)
    }
    printf("ComCode = %s\n", ComCode);
    //--------------------------------------------------------------------------------------------------------
-   fp = fopen("/setup/smokestack.txt", "r");
-   if ( fp == NULL )
-   {  // 파일이 없음 ==> 파일을 생성함
-      printf("/setup/smokestack.txt 파일이 없어 생성함\n");
-      system("echo \"001\" > /setup/smokestack.txt");
-      strcpy(SmokeStack[0], "\"001\"");
-   }
-   else
-   {  // 파일이 있음
-      fscanf(fp, "%s", SmokeStack[0]);
-      fclose(fp);
-   }
-   fp = fopen("/setup/smokestack1.txt", "r");
-   if ( fp != NULL )
-   {  // 파일이 있음
-      fscanf(fp, "%s", SmokeStack[1]);
-      fclose(fp);
-   }
-   fp = fopen("/setup/smokestack2.txt", "r");
-   if ( fp != NULL )
-   {  // 파일이 있음
-      fscanf(fp, "%s", SmokeStack[2]);
-      fclose(fp);
-   }
-   fp = fopen("/setup/smokestack3.txt", "r");
-   if ( fp != NULL )
-   {  // 파일이 있음
-      fscanf(fp, "%s", SmokeStack[3]);
-      fclose(fp);
+   for(i = 0;  i < MAX_SS;  i++)
+   {
+      if(i == 0)        sprintf(filename, "/setup/smokestack.txt");
+      else              sprintf(filename, "/setup/smokestack%d.txt", i);
+
+      fp = fopen(filename, "r");
+   
+      if ( fp == NULL )
+      {  // 파일이 없음 ==> 파일을 생성함
+         if(i == 0)
+         {
+            printf("/setup/smokestack.txt 파일이 없어 생성함\n");
+            sprintf(temp, "echo \"001\" > %s", filename);
+            system(temp);
+            strcpy(SmokeStack[0], "\"001\"");
+         }
+      }
+      else
+      {  // 파일이 있음
+         fscanf(fp, "%s", SmokeStack[i]);
+         fclose(fp);
+      }
    }
 
    printf("SmokeStack = ");
@@ -14962,6 +15184,16 @@ int main(int argc, char **argv)
    //--------------------------------------------------------------------------------------------------------
    memset((char *) &AdcInfo, 0, sizeof(ADC_Info) * MAX_CH);
    memset((char *) &AdcInfoInt, 0, sizeof(ADC_InfoN) * MAX_CH);
+   memset((char *) &CHInfo, 0xFF, sizeof(CHANNELInfo) * MAX_CH);
+   for(i = 0;  i < MAX_CH;  i++)
+   {
+      ValidADC[i] = 0xFF;
+      BSStatus[i] = 0;
+      SStatus[i]  = 0;
+      OPStatus[i] = 0;
+      SensorStatus[i] = 0;
+   }
+
    for ( i = 0;  i < MAX_CH;  i++ )
    {
       char  temp1[10], temp2[10], temp3[10], temp4[10];
@@ -15005,11 +15237,15 @@ int main(int argc, char **argv)
       RemoveQutation(AdcInfo[i].Facility,  temp2, strlen(AdcInfo[i].Facility));
       RemoveQutation(AdcInfo[i].PFacility, temp3, strlen(AdcInfo[i].PFacility));
       RemoveQutation(AdcInfo[i].Option,    temp4, strlen(AdcInfo[i].PFacility));
-      printf("Info[%2d] : %c, %s, %s, %s, %2s, Min=%5.1f, Ref=%5.1f, Max=%5.1f, 비율=%d\n", i,
-             (strncmp(AdcInfo[i].Type, "\"null\"", 6) == 0) ? ' ' : AdcInfo[i].Type[1],
-             (strcmp(temp1, "null") == 0) ?   "   " : temp1, (strcmp(temp2, "null") == 0) ? "     " : temp2,
-             (strcmp(temp3, "null") == 0) ? "     " : temp3, (strcmp(temp4, "null") == 0) ? "  " : temp4,
-             (double)AdcInfo[i].Min/10, (double)AdcInfo[i].Ref/10, (double)AdcInfo[i].Max/10, AdcInfo[i].OptValue);
+
+      if(strcmp(AdcInfo[i].Type, "\"null\"") != 0)
+         printf("Info[%2d] : %c, %s, %s, %s, %2s, Min=%5.1f, Ref=%5.1f, Max=%5.1f, 비율=%d\n", i,
+                (strncmp(AdcInfo[i].Type, "\"null\"", 6) == 0) ? ' ' : AdcInfo[i].Type[1],
+                (strcmp(temp1, "null") == 0) ?   "   " : temp1, (strcmp(temp2, "null") == 0) ? "     " : temp2,
+                (strcmp(temp3, "null") == 0) ? "     " : temp3, (strcmp(temp4, "null") == 0) ? "  " : temp4,
+                (double)AdcInfo[i].Min/10, (double)AdcInfo[i].Ref/10, (double)AdcInfo[i].Max/10, AdcInfo[i].OptValue);
+
+      if(AdcInfo[i].PFacility[6] != '\"' && strcmp(AdcInfo[i].PFacility, "\"null\"") != 0)   AdcInfo[i].PFacility[6] = '\"';
 
       strcpy(AdcInfoInt[i].Type,       AdcInfo[i].Type);
       strcpy(AdcInfoInt[i].Status,     AdcInfo[i].Status);
@@ -15040,25 +15276,46 @@ int main(int argc, char **argv)
 
       sprintf(temp, "/setup/pcode%d.txt", i);
       fp = fopen(temp, "r");
+
+      for(j = 0;  j < MAX_SS;  j++)
+         strcpy(AdcInfoInt[i].PFacility[j], "\"null\"");
+
       if ( fp == NULL )
       {  // 파일이 없음 ==> 파일을 생성함
          memset(temp1, 0x00, sizeof(temp1));
          strcpy(temp1, "\"null\"");
-         sprintf(temp, "echo '%s;%s;%s;%s' > /setup/pcode%d.txt", temp1, temp1, temp1, temp1, i);
+         sprintf(temp, "echo '%s;%s;%s;%s;%s;%s;%s;%s' > /setup/pcode%d.txt", temp1, temp1, temp1, temp1, temp1, temp1, temp1, temp1, i);
          system(temp);
-         strcpy(AdcInfoInt[i].PFacility[0], "\"null\"");
-         strcpy(AdcInfoInt[i].PFacility[1], "\"null\"");
-         strcpy(AdcInfoInt[i].PFacility[2], "\"null\"");
-         strcpy(AdcInfoInt[i].PFacility[3], "\"null\"");
       }
       else
       {  // 파일이 있음
          fscanf(fp, "%s", temp);
-         sscanf(temp, "%[^;];%[^;];%[^;];%[^;]", AdcInfoInt[i].PFacility[0], AdcInfoInt[i].PFacility[1], AdcInfoInt[i].PFacility[2], AdcInfoInt[i].PFacility[3] );
+         if(MAX_SS == 4)
+            sscanf(temp, "%[^;];%[^;];%[^;];%[^;]", AdcInfoInt[i].PFacility[0], AdcInfoInt[i].PFacility[1], AdcInfoInt[i].PFacility[2], AdcInfoInt[i].PFacility[3]);
+         else
+            sscanf(temp, "%[^;];%[^;];%[^;];%[^;];%[^;];%[^;];%[^;];%[^;]", AdcInfoInt[i].PFacility[0], AdcInfoInt[i].PFacility[1], AdcInfoInt[i].PFacility[2],
+                   AdcInfoInt[i].PFacility[3], AdcInfoInt[i].PFacility[4], AdcInfoInt[i].PFacility[5], AdcInfoInt[i].PFacility[6], AdcInfoInt[i].PFacility[7] );
          fclose(fp);
       }
-      printf("Additional Info[%2d] : 0x%X, %s, %s, %s, %s\n", i, AdcInfoInt[i].Chimney, AdcInfoInt[i].PFacility[0], AdcInfoInt[i].PFacility[1], 
-             AdcInfoInt[i].PFacility[2], AdcInfoInt[i].PFacility[3]);
+
+      for(j = 0;  j < MAX_SS;  j++)
+      {
+         if(AdcInfoInt[i].PFacility[j][6] != '\"' && strcmp(AdcInfoInt[i].PFacility[j], "\"null\"") != 0)   AdcInfoInt[i].PFacility[j][6] = '\"';
+      }
+
+      if(MAX_SS == 4)
+      {
+         if(strcmp(AdcInfo[i].Type, "\"null\"") != 0)
+            printf("Additional Info[%2d] : 0x%X, %s, %s, %s, %s\n", i, AdcInfoInt[i].Chimney, AdcInfoInt[i].PFacility[0],
+                   AdcInfoInt[i].PFacility[1], AdcInfoInt[i].PFacility[2], AdcInfoInt[i].PFacility[3]);
+      }
+      else
+      {
+         if(strcmp(AdcInfo[i].Type, "\"null\"") != 0)
+            printf("Additional Info2[%2d] : 0x%X, %s, %s, %s, %s, %s, %s, %s, %s\n", i, AdcInfoInt[i].Chimney, AdcInfoInt[i].PFacility[0], AdcInfoInt[i].PFacility[1], 
+                   AdcInfoInt[i].PFacility[2], AdcInfoInt[i].PFacility[3], AdcInfoInt[i].PFacility[4], AdcInfoInt[i].PFacility[5],
+                   AdcInfoInt[i].PFacility[6], AdcInfoInt[i].PFacility[7]);
+      }
    }
 
    //--------------------------------------------------------------------------------------------------------
@@ -15092,12 +15349,12 @@ int main(int argc, char **argv)
       strcpy(tempSmoke[i], "null");
 
    idx = 0;
-   for(i = 0;  i < MAX_SS;  i++)
+   for(i = 0;  i < MAX_CHIM;  i++)
    {
       char  tempSM[6];
 
       RemoveQutation(SmokeStack[i], tempSM, 6);
-      for(j = 0;  j < MAX_SS;  j++)
+      for(j = 0;  j < MAX_CHIM;  j++)
       {
          if(strncmp(tempSM, tempSmoke[j], 3) == 0)
             break;
@@ -15111,7 +15368,7 @@ int main(int argc, char **argv)
       }
    }
    printf("Real SmokeStack = ");
-   for(i = 0;  i < MAX_SS;  i++)
+   for(i = 0;  i < MAX_CHIM;  i++)
    {
       if(strcmp(tempSmoke[i], "null") == 0)
          break;
@@ -15122,18 +15379,16 @@ int main(int argc, char **argv)
    //--------------------------------------------------------------------------------------------------------
    for(i = 0;  i < MAX_SS;  i++)
    {
-      if(i == 0)        fp = fopen("/setup/startdly.txt", "r");
-      else if(i == 1)   fp = fopen("/setup/startdly1.txt", "r");
-      else if(i == 2)   fp = fopen("/setup/startdly2.txt", "r");
-      else if(i == 3)   fp = fopen("/setup/startdly3.txt", "r");
+      if(i == 0)        sprintf(filename, "/setup/startdly.txt");
+      else              sprintf(filename, "/setup/startdly%d.txt", i);
 
+      fp = fopen(filename, "r");
+   
       if ( fp == NULL )
       {  // 파일이 없음 ==> 파일을 생성함
          printf("/setup/startdly.txt 파일이 없어 생성함\n");
-         if(i == 0)        system("echo 30 > /setup/startdly.txt");
-         else if(i == 1)   system("echo 30 > /setup/startdly1.txt");
-         else if(i == 2)   system("echo 30 > /setup/startdly2.txt");
-         else if(i == 3)   system("echo 30 > /setup/startdly3.txt");
+         sprintf(temp, "echo 30 > %s", filename);
+         system(temp);
          StartDely[i] = 30;
       }
       else
@@ -15142,24 +15397,23 @@ int main(int argc, char **argv)
          StartDely[i] = atoi(temp);
          fclose(fp);
       }
+
       startcnt[i] = StartDely[i] / 5;
       printf("StartDely[%d] = %d\n", i, StartDely[i]);
    }
    //--------------------------------------------------------------------------------------------------------
    for(i = 0;  i < MAX_SS;  i++)
    {
-      if(i == 0)        fp = fopen("/setup/stopdly.txt", "r");
-      else if(i == 1)   fp = fopen("/setup/stopdly1.txt", "r");
-      else if(i == 2)   fp = fopen("/setup/stopdly2.txt", "r");
-      else if(i == 3)   fp = fopen("/setup/stopdly3.txt", "r");
+      if(i == 0)        sprintf(filename, "/setup/stopdly.txt");
+      else              sprintf(filename, "/setup/stopdly%d.txt", i);
 
+      fp = fopen(filename, "r");
+   
       if ( fp == NULL )
       {  // 파일이 없음 ==> 파일을 생성함
          printf("/setup/stopdly.txt 파일이 없어 생성함\n");
-         if(i == 0)        system("echo 30 > /setup/stopdly.txt");
-         else if(i == 1)   system("echo 30 > /setup/stopdly1.txt");
-         else if(i == 2)   system("echo 30 > /setup/stopdly2.txt");
-         else if(i == 3)   system("echo 30 > /setup/stopdly3.txt");
+         sprintf(temp, "echo 30 > %s", filename);
+         system(temp);
          StopDely[i] = 30;
       }
       else
@@ -15168,6 +15422,7 @@ int main(int argc, char **argv)
          StopDely[i] = atoi(temp);
          fclose(fp);
       }
+
       stopcnt[i] = StopDely[i] / 5;
       printf("StopDely[%d] = %d\n", i, StopDely[i]);
    }
@@ -15192,18 +15447,16 @@ int main(int argc, char **argv)
    //--------------------------------------------------------------------------------------------------------
    for(i = 0;  i < MAX_SS;  i++)
    {
-      if(i == 0)        fp = fopen("/setup/transtime.txt", "r");
-      else if(i == 1)   fp = fopen("/setup/transtime1.txt", "r");
-      else if(i == 2)   fp = fopen("/setup/transtime2.txt", "r");
-      else if(i == 3)   fp = fopen("/setup/transtime3.txt", "r");
+      if(i == 0)        sprintf(filename, "/setup/transtime.txt");
+      else              sprintf(filename, "/setup/transtime%d.txt", i);
 
+      fp = fopen(filename, "r");
+   
       if ( fp == NULL )
       {  // 파일이 없음 ==> 파일을 생성함
          printf("/setup/transtime.txt 파일이 없어 생성함\n");
-         if(i == 0)        system("echo 9999 > /setup/transtime.txt");
-         else if(i == 1)   system("echo 9999 > /setup/transtime1.txt");
-         else if(i == 2)   system("echo 9999 > /setup/transtime2.txt");
-         else if(i == 3)   system("echo 9999 > /setup/transtime3.txt");
+         sprintf(temp, "echo 9999 > %s", filename);
+         system(temp);
          TransTime[i] = 9999;
       }
       else
@@ -15398,22 +15651,25 @@ int main(int argc, char **argv)
 
                            if(chk_flag == 0)
                            {
-                              if(strncmp(temp1, &EInfoInt[idx].Facility[1],  5) == 0 && 
-                                 strncmp(temp2, &EInfoInt[idx].PFacility[idx][1], 5) == 0 && temp4[0] == 'A')
+                              for(k = 0;  k < eTransNum[i];  k++)
                               {
-                                 strncpy(E5Min[idx][ch].Status.FacCode,  temp1, 5);    // 시설코드
-                                 strncpy(E5Min[idx][ch].Status.PFacCode, temp2, 5);    // 방지시설코드
-                           
-                                 E5Min[idx][ch].Status.State     = atoi(temp5);        // 자료상태
-                                 E5Min[idx][ch].Status.Operation = atoi(temp6);        // 가동상태
-                                 E5Min[idx][ch].Status.Value     = atof(temp3)*10;     // 측정값
-                                 E5Min[idx][ch].Status.PStatus   = atoi(temp7);        // 방지시설정상여부
-                           
-                                 printf("5Min Restore : TR-E  -> %d, %d, 방지상태=%d, %s, %s, 값=%d\n", E5Min[idx][ch].Status.State, 
-                                        E5Min[idx][ch].Status.Operation, E5Min[idx][ch].Status.PStatus, E5Min[idx][ch].Status.FacCode, 
-                                        E5Min[idx][ch].Status.PFacCode, E5Min[idx][ch].Status.Value);
+                                 if(strncmp(temp1, &EInfoInt[idx][k].Facility[1],  5) == 0 && 
+                                    strncmp(temp2, &EInfoInt[idx][k].PFacility[idx][1], 5) == 0 && temp4[0] == 'A')
+                                 {
+                                    strncpy(E5MinInt[idx][k][ch].Status.FacCode,  temp1, 5);    // 시설코드
+                                    strncpy(E5MinInt[idx][k][ch].Status.PFacCode, temp2, 5);    // 방지시설코드
+                              
+                                    E5MinInt[idx][k][ch].Status.State     = atoi(temp5);        // 자료상태
+                                    E5MinInt[idx][k][ch].Status.Operation = atoi(temp6);        // 가동상태
+                                    E5MinInt[idx][k][ch].Status.Value     = atof(temp3)*10;     // 측정값
+                                    E5MinInt[idx][k][ch].Status.PStatus   = atoi(temp7);        // 방지시설정상여부
+                              
+                                    printf("5Min Restore : TR-E  -> %d, %d, 방지상태=%d, %s, %s, 값=%d\n", E5MinInt[idx][k][ch].Status.State, 
+                                           E5MinInt[idx][k][ch].Status.Operation, E5MinInt[idx][k][ch].Status.PStatus, E5MinInt[idx][k][ch].Status.FacCode, 
+                                           E5MinInt[idx][k][ch].Status.PFacCode, E5MinInt[idx][k][ch].Status.Value);
+                                 }
                               }
-                              else if(strncmp(temp1, &FInfoInt[idx].Facility[1],  5) == 0 && temp4[0] == 'A')
+                              if(strncmp(temp1, &FInfoInt[idx].Facility[1],  5) == 0 && temp4[0] == 'A')
                               {
                                  strncpy(F5Min[idx][ch].Status.FacCode,  temp1, 5);    // 시설코드
                                  strncpy(F5Min[idx][ch].Status.PFacCode, temp2, 5);    // 방지시설코드
@@ -15427,19 +15683,25 @@ int main(int argc, char **argv)
                                         F5Min[idx][ch].Status.Operation, F5Min[idx][ch].Status.PStatus, F5Min[idx][ch].Status.FacCode, 
                                         F5Min[idx][ch].Status.PFacCode, F5Min[idx][ch].Status.Value);
                               }
-                              else if(strncmp(temp1, &PInfoInt[idx].Facility[1],  5) == 0 && temp4[0] == 'A')
+                              else
                               {
-                                 strncpy(P5Min[idx][ch].Status.FacCode,  temp1, 5);    // 시설코드
-                                 strncpy(P5Min[idx][ch].Status.PFacCode, temp2, 5);    // 방지시설코드
-                              
-                                 P5Min[idx][ch].Status.State     = atoi(temp5);        // 자료상태
-                                 P5Min[idx][ch].Status.Operation = atoi(temp6);        // 가동상태
-                                 P5Min[idx][ch].Status.Value     = atof(temp3)*10;     // 측정값
-                                 P5Min[idx][ch].Status.PStatus   = atoi(temp7);        // 방지시설정상여부
-                              
-                                 printf("5Min Restore : TR-P  -> %d, %d, 방지상태=%d, %s, %s, 값=%d\n", P5Min[idx][ch].Status.State, 
-                                        P5Min[idx][ch].Status.Operation, P5Min[idx][ch].Status.PStatus, P5Min[idx][ch].Status.FacCode, 
-                                        P5Min[idx][ch].Status.PFacCode, P5Min[idx][ch].Status.Value);
+                                 for(k = 0;  k < TransNum[i];  k++)
+                                 {
+                                    if(strncmp(temp1, &PInfoInt[idx][k].Facility[1],  5) == 0 && temp4[0] == 'A')
+                                    {
+                                       strncpy(P5MinInt[idx][k][ch].Status.FacCode,  temp1, 5);    // 시설코드
+                                       strncpy(P5MinInt[idx][k][ch].Status.PFacCode, temp2, 5);    // 방지시설코드
+                                    
+                                       P5MinInt[idx][k][ch].Status.State     = atoi(temp5);        // 자료상태
+                                       P5MinInt[idx][k][ch].Status.Operation = atoi(temp6);        // 가동상태
+                                       P5MinInt[idx][k][ch].Status.Value     = atof(temp3)*10;     // 측정값
+                                       P5MinInt[idx][k][ch].Status.PStatus   = atoi(temp7);        // 방지시설정상여부
+                                    
+                                       printf("5Min Restore : TR-P  -> %d, %d, 방지상태=%d, %s, %s, 값=%d\n", P5MinInt[idx][k][ch].Status.State, 
+                                              P5MinInt[idx][k][ch].Status.Operation, P5MinInt[idx][k][ch].Status.PStatus, P5MinInt[idx][k][ch].Status.FacCode, 
+                                              P5MinInt[idx][k][ch].Status.PFacCode, P5MinInt[idx][k][ch].Status.Value);
+                                    }
+                                 }
                               }
                            }
                         }
@@ -15612,11 +15874,15 @@ int main(int argc, char **argv)
    for(ch = 0;  ch < MAX_SS;  ch++)
    {
       TEoffon[ch] = 288;
+      for(k = 0;  k < MAX_TRANS;  k++)
+         TEoffonInt[ch][k] = 288;
       TFoffon[ch] = 288;
       TPoffon[ch] = 288;
       TEonoff[ch] = 288;
       TFonoff[ch] = 288;
       TPonoff[ch] = 288;
+      for(k = 0;  k < MAX_TRANS;  k++)
+         TPonoffInt[ch][k] = 288;
       TEErunPrvs[ch] = 2;
       TFErunPrvs[ch] = 2;
       TPErunPrvs[ch] = 2;
@@ -15626,9 +15892,13 @@ int main(int argc, char **argv)
       TEPrunPrvs[ch] = 2;
       TFPrunPrvs[ch] = 2;
       TPPrunPrvs[ch] = 2;
+      for(k = 0;  k < MAX_TRANS;  k++)
+         TPPrunPrvsInt[ch][k] = 2;
       TEPrunCurr[ch] = 2;
       TFPrunCurr[ch] = 2;
       TPPrunCurr[ch] = 2;
+      for(k = 0;  k < MAX_TRANS;  k++)
+         TPPrunCurrInt[ch][k] = 2;
    }
    //--------------------------------------------------------------------------------------------------------
    // 전원단절구간자료 생성
@@ -16065,7 +16335,7 @@ int main(int argc, char **argv)
       fscanf(fp, "%s", temp);
       fclose(fp);
       printf("Main Reboot Command=%s\n", temp);
-      if(temp[0] == '2' || temp[0] == '3')
+      if(/*temp[0] == '2' ||*/ temp[0] == '3')
       {
          filename[0] = temp[0];
          sprintf(temp, "ping -c5 %d.%d.%d.%d > /root/ping.txt", GWAddr[0], GWAddr[1], GWAddr[2], GWAddr[3]);
@@ -16331,7 +16601,7 @@ int main(int argc, char **argv)
       int      tt_hour, tt_min;
       char     datetime[9];
    
-      uint8_t  flag_tnoh_needed;
+      int      flag_tnoh_needed;
    
       char recv_cmd;
       int  res;
@@ -16398,13 +16668,13 @@ int main(int argc, char **argv)
                cmd_a.event = 3;
                cmd_a.mon  = DayMonth[DayRead];
                cmd_a.day  = DayDate[DayRead];
-               if(++DayRead >= 3) DayRead = 0;
-               if(DayCount > 0 )  DayCount--;
                printf("MAIN4:Daily Processing:%d/%d\n", cmd_a.mon, cmd_a.day);
          
                if (write(clienta_fifo_wfd, (char *)&cmd_a, sizeof(client_cmd_t)) < 0) // to wait time event
                   printf("Writing data to client_a_fifo is failed!:%d\n", errno);
             }
+            if(++DayRead >= 3) DayRead = 0;
+            if(DayCount > 0 )  DayCount--;
          }
          
          if (cur_time.tm_sec == 0)
@@ -16413,12 +16683,6 @@ int main(int argc, char **argv)
             if ( cur_time.tm_hour == 0 && cur_time.tm_min == 0)
             {  // 일일마감자료 생성 요청
                daily_process(ticks1);
-
-               if((cur_time.tm_mday%10) == 0)
-               {
-                  system("cp /root/log.txt /root/logp.txt");
-                  system("rm /root/log.txt");
-               }
 
                printf("MAIN1:Daily Processing:%d/%d\n", cur_time.tm_mon+1, cur_time.tm_mday);
 
@@ -16482,10 +16746,12 @@ int main(int argc, char **argv)
 
       if(cur_time.tm_sec == 56)
       {  // ptr_5min setting, 자료생성 및 "/alive/datetime.txt" 기록
-         if(LinkStatus == 0 && (cur_time.tm_min % 5) != 4)
+         #ifndef RS485_2ND
+         if(LinkStatus == 0 && ((cur_time.tm_min % 5) == 0 || (cur_time.tm_min % 5) == 2))
          {
             Check_Server();
          }
+         #endif
 
          if(LCDOnTimer > 0)
          {
@@ -16500,10 +16766,10 @@ int main(int argc, char **argv)
             else
                Make_Real_Data(ticks1);
          }
-      }
+      //}
 
-      if(cur_time.tm_sec == 58)
-      {  // CLIENTA에 통보
+      //if(cur_time.tm_sec == 58)
+      //{  // CLIENTA에 통보
          if((cur_time.tm_min % 5) == 4)
          {  // 5분 자료 전송, 30분 자료 전송(00분, 30분)
             for(i = 0;  i < MAX_SS;  i++)
@@ -16624,6 +16890,7 @@ int main(int argc, char **argv)
 
       if((cur_time.tm_min%5) == 1 && cur_time.tm_sec == 20)
       {  // 일일마감자료 존재여부 확인 시작(TDDH)
+         //printf("Check TDDH.\n");
          for(i = 0;  i < MAX_SS;  i++)
          {
             if(strcmp(tempSmoke[i], "null") == 0)
@@ -16687,6 +16954,7 @@ int main(int argc, char **argv)
             cmd_b.sscode = i;
             if(data30ptr == 1 && (transmode[i] == 0 || transmode[i] == 1))
             {
+               //printf("Send TDDH[%d/%d].\n", lt_start->tm_mon + 1, lt_start->tm_mday);
                cmd_b.event = 2;
                if (write(clientb_fifo_wfd, (char *)&cmd_b, sizeof(clientB_cmd_t)) < 0) // to wait time event
                   printf("Writing data to client_b_fifo is failed!:%d\n", errno);
@@ -16721,7 +16989,7 @@ int main(int argc, char **argv)
             }
 
             cmd_b.tick = ticks1;
-            cmd_b.flag = 0;
+            cmd_b.flag = TickCFlag;
             cmd_b.sscode = i;
             if(data5ptr == 1 && (transmode[i] == 1 || transmode[i] == 2))
             {
@@ -16755,7 +17023,7 @@ int main(int argc, char **argv)
             }
 
             cmd_b.tick = ticks1;
-            cmd_b.flag = 0;
+            cmd_b.flag = TickCFlag;
             cmd_b.sscode = i;
             if(data30ptr == 1 && (transmode[i] == 0 || transmode[i] == 1))
             {
@@ -16764,6 +17032,7 @@ int main(int argc, char **argv)
                   printf("Writing data to client_b_fifo is failed!:%d\n", errno);
             }
          }
+         TickCFlag = 0;
       }
       // 전원단절구간전송 존재여부 확인 완료(TOFH)
 

@@ -50,7 +50,7 @@ uint8_t  ComType = 0xFF;
 uint8_t  PwdFlag = 0;
 uint8_t  TypeID = 0;
 uint8_t  SubBDID = 0;
-uint8_t  ChInfo = 0xFF;
+int      ChInfo = 0xFFFF;
 
 ParseValue  RxParseVal;
 
@@ -72,7 +72,7 @@ char     TxBuff2[512];
 int      RxFlag4;
 int      RxState4;
 int      TxBuff4Cnt;
-char     TxBuff4[100];
+char     TxBuff4[2048];
 
 int      RxFlag6;
 int      RxState6;
@@ -82,16 +82,16 @@ char     TxBuff6[100];
 ParseMsg RxParseBuff;
 ParseMsg TxParseBuff;
 
-uint8_t  LCDIndex = 0;
-uint8_t  LCDFlag = 0;
-uint8_t  CurTemp = 0xFF;
-uint8_t  CurPress = 0xFF;
-uint8_t  CurpH = 0xFF;
-uint8_t  CurCur1 = 0xFF;
-uint8_t  CurCur2 = 0xFF;
-uint8_t  CurCur3 = 0xFF;
-uint8_t  CurCur4 = 0xFF;
-uint8_t  CurCIdx = 0;
+int      LCDIndex = 0;
+int      LCDFlag = 0;
+int      CurTemp = 0xFFFF;
+int      CurPress = 0xFFFF;
+int      CurpH = 0xFFFF;
+int      CurCur1 = 0xFFFF;
+int      CurCur2 = 0xFFFF;
+int      CurCur3 = 0xFFFF;
+int      CurCur4 = 0xFFFF;
+int      CurCIdx = 0;
 
 uint8_t  TestMode = 0;
 
@@ -113,157 +113,48 @@ TRANSData   F30Min[MAX_SS];      // 송풍장치 교대 운전 30분 자료
 TRANSData   P30Min[MAX_SS];      // 방지장치 교대 운전 30분 자료
 
 // 배출장치 교대 운전 자료
-ADC_Info    EInfo[MAX_SS] = {
-{ "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-};
+ADC_Info    EInfo[MAX_SS];
 // 송풍장치 교대 운전 자료
-ADC_Info    FInfo[MAX_SS] = {
-{ "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-};
+ADC_Info    FInfo[MAX_SS];
 // 방지장치 교대 운전 자료
-ADC_Info    PInfo[MAX_SS] = {
-{ "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-};
+ADC_Info    PInfo[MAX_SS];
 
 uint8_t     Rep5SecCntr = 0;
 uint8_t     Rep5MinCntr = 0;
 
-ADC_Info AdcInfo[MAX_CH] = {
-   { "\"T\"",    "\"use\"",  "\"null\"", "\"null\"", "\"null\"", -40, 0, 100, 0 },
-   { "\"T\"",    "\"use\"",  "\"null\"", "\"null\"", "\"null\"", -40, 0, 100, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-   { "\"null\"", "\"null\"", "\"null\"", "\"null\"", "\"null\"",   0, 0,   0, 0 },
-};
+ADC_Info AdcInfo[MAX_CH];
+
+uint8_t     eTransNum[MAX_TRANS];
+uint8_t     TransNum[MAX_TRANS];
+TRANSData   E5MinInt[MAX_SS][MAX_TRANS][6];  // 배출장치 교대 운전 5분 자료
+TRANSData   P5MinInt[MAX_SS][MAX_TRANS][6];  // 방지장치 교대 운전 5분 자료
+TRANSData   E30MinInt[MAX_SS][MAX_TRANS];    // 배출장치 교대 운전 30분 자료
+TRANSData   P30MinInt[MAX_SS][MAX_TRANS];    // 방지장치 교대 운전 30분 자료
 
 // 배출장치 교대 운전 자료
-ADC_InfoN   EInfoInt[MAX_SS] = {
-{ "\"null\"", "\"null\"", "\"null\"", { "\"null\"", "\"null\"", "\"null\"", "\"null\"" }, "\"null\"", 0, 0, 0, 0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", { "\"null\"", "\"null\"", "\"null\"", "\"null\"" }, "\"null\"", 0, 0, 0, 0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", { "\"null\"", "\"null\"", "\"null\"", "\"null\"" }, "\"null\"", 0, 0, 0, 0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", { "\"null\"", "\"null\"", "\"null\"", "\"null\"" }, "\"null\"", 0, 0, 0, 0, 0 },
-};
+ADC_InfoN   EInfoInt[MAX_SS][MAX_TRANS];
 // 송풍장치 교대 운전 자료
-ADC_InfoN   FInfoInt[MAX_SS] = {
-{ "\"null\"", "\"null\"", "\"null\"", { "\"null\"", "\"null\"", "\"null\"", "\"null\"" }, "\"null\"", 0, 0, 0, 0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", { "\"null\"", "\"null\"", "\"null\"", "\"null\"" }, "\"null\"", 0, 0, 0, 0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", { "\"null\"", "\"null\"", "\"null\"", "\"null\"" }, "\"null\"", 0, 0, 0, 0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", { "\"null\"", "\"null\"", "\"null\"", "\"null\"" }, "\"null\"", 0, 0, 0, 0, 0 },
-};
+ADC_InfoN   FInfoInt[MAX_SS];
 // 방지장치 교대 운전 자료
-ADC_InfoN   PInfoInt[MAX_SS] = {
-{ "\"null\"", "\"null\"", "\"null\"", { "\"null\"", "\"null\"", "\"null\"", "\"null\"" }, "\"null\"", 0, 0, 0, 0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", { "\"null\"", "\"null\"", "\"null\"", "\"null\"" }, "\"null\"", 0, 0, 0, 0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", { "\"null\"", "\"null\"", "\"null\"", "\"null\"" }, "\"null\"", 0, 0, 0, 0, 0 },
-{ "\"null\"", "\"null\"", "\"null\"", { "\"null\"", "\"null\"", "\"null\"", "\"null\"" }, "\"null\"", 0, 0, 0, 0, 0 },
-};
+ADC_InfoN   PInfoInt[MAX_SS][MAX_TRANS];
 
 ADC_InfoN   AdcInfoInt[MAX_CH];
 
 // JONATHAN_20231028
-CHANNELInfo CHInfo[MAX_CH] = {	// ADC채널정보 초기화
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-   { 0xFF, 0xFF, 0xFF, 0xFF },
-};
+CHANNELInfo CHInfo[MAX_CH];      // ADC채널정보 초기화
 
-uint8_t  ValidADC[MAX_CH]  = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+uint8_t  ValidADC[MAX_CH];
 // 방지시설 상태
-uint8_t  BSStatus[MAX_CH]  = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+uint8_t  BSStatus[MAX_CH];
 // 현재시설 상태
-uint8_t  SStatus[MAX_CH]   = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+uint8_t  SStatus[MAX_CH];
 // 시설가동 상태
-uint8_t  OPStatus[MAX_CH]  = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+uint8_t  OPStatus[MAX_CH];
 
 int      ADCOffset[MAX_ADC_CH]   = { 0, 0, 1, 0, 0, 0, 1, 1, 1, 2, 0, 1, 1, 2, 2, 2 };
 int      ADCCalVal[MAX_ADC_CH]   = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-uint8_t  SensorStatus[MAX_CH]    = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+
+uint8_t  SensorStatus[MAX_CH];
 
 char     ADCCal                  = 0;
 
@@ -281,14 +172,14 @@ FTPData  FtpInfo;
 
 char     MfgCode[3]              = { "CC" };
 char     GWModel[21]             = { "CCIOT-S" };
-char     FWVersion[21]           = { "CCIOT-S-LUX-05:41" };
+char     FWVersion[21]           = { "CCIOT-S-LUX-05:44" };
 char     GWModelM[21]            = { "CCIOT-D" };
-char     FWVersionM[21]          = { "CCIOT-D-LUX-D5:26" };
+char     FWVersionM[21]          = { "CCIOT-D-LUX-D5:29" };
 char     GWModelT[21]            = { "CCIOT-A" };
-char     FWVersionT[21]          = { "CCIOT-A-LUX-06:11" };
-char     FWVerSW[]               = { "\nOTA1539S:41\n" };
-char     FWVerSWM[]              = { "\nOTA1539D:25\n" };
-char     FWVerSWT[]              = { "\nOTA1539T:11\n" };
+char     FWVersionT[21]          = { "CCIOT-A-LUX-06:14" };
+char     FWVerSW[]               = { "\nOTA1539S:44\n" };
+char     FWVerSWM[]              = { "\nOTA1539D:29\n" };
+char     FWVerSWT[]              = { "\nOTA1539T:14\n" };
 //UINT     HashCode[8]             = { 0, 0, 0, 0, 0, 0, 0, 0 };
 char     HashCode[32]             = {0};
    
@@ -296,15 +187,15 @@ uint8_t  DHCPFlag                = 1;
 uint8_t  GWAddr[4]               = { 192, 168, 11, 1 };
 uint8_t  IPAddr[4]               = { 192, 168, 11, 6 };
 uint8_t  NetMask[4]              = { 255, 255, 255, 0 };
-char     ServerIP[MAXPARSEMSG]   = { "\"smsrv.keco.or.kr\""};
-uint16_t ServerPort              = 9090;
+char     ServerIP[MAXPARSEMSG]   = { "\"10.101.151.200\""};
+uint16_t ServerPort              = 5010;
 
 // added by l.w.i -------------------------------------------------
 pid_t		pid;
-uint8_t  transmode[MAX_SS]             = {0, 0, 0, 0};
-uint16_t TransTime[MAX_SS]             = {9999, 9999, 9999, 9999};
-uint8_t  TransFlag[MAX_SS]             = {1, 1, 1, 1};
-uint8_t  TransOKFlag[MAX_SS]           = {0, 0, 0, 0};
+uint8_t  transmode[MAX_SS];
+uint16_t TransTime[MAX_SS];
+uint8_t  TransFlag[MAX_SS];
+uint8_t  TransOKFlag[MAX_SS];
 uint8_t  TimeCFlag                     = 0;
 struct tm   TimeCStruct                = {0};
 time_t   Ticks_Cur                     = {0};
@@ -317,11 +208,11 @@ uint8_t  DayCount                      = 0;
 uint8_t  DayMonth[3]                   = { 0xFF, 0xFF, 0xFF };
 uint8_t  DayDate[3]                    = { 0xFF, 0xFF, 0xFF };
 
-uint16_t startcnt[MAX_SS]              = { 6, 6, 6, 6 };       // StartDely / 5
-uint16_t stopcnt [MAX_SS]              = { 6, 6, 6, 6 };       // StopDely / 5
+uint16_t startcnt[MAX_SS];       // StartDely / 5
+uint16_t stopcnt [MAX_SS];       // StopDely / 5
 uint16_t LocalPort                     = 5010;
-uint16_t StartDely[MAX_SS]             = { 30, 30, 30, 30 };   // 배출가동유예시간 (5분단위)
-uint16_t StopDely [MAX_SS]             = { 30, 30, 30, 30 };   // 방지중지유예시간	(5분단위)
+uint16_t StartDely[MAX_SS];   // 배출가동유예시간 (5분단위)
+uint16_t StopDely [MAX_SS];   // 방지중지유예시간	(5분단위)
 uint16_t Eoffon[MAX_CH];								// 배출시설 가동시작 시점
 uint16_t Ponoff[MAX_CH];								// 방지시설 가동중지 시점
 uint8_t ErunPrvs[MAX_CH];								// 배출시설 이전가동상태
@@ -330,30 +221,36 @@ uint8_t PrunPrvs[MAX_CH];								// 방지시설 이전가동상태
 uint8_t PrunCurr[MAX_CH];								// 방지시설 현재가동상태
 
 uint16_t TEoffon[MAX_SS];                       // 배출시설 가동시작 시점
-uint16_t TFoffon[MAX_SS];
-uint16_t TPoffon[MAX_SS];
-uint16_t TEonoff[MAX_SS];                       // 방지시설 가동중지 시점
-uint16_t TFonoff[MAX_SS];
+uint16_t TEoffonInt[MAX_SS][MAX_TRANS];
+uint16_t TFoffon[MAX_SS];     // xx
+uint16_t TPoffon[MAX_SS];     // xx
+uint16_t TEonoff[MAX_SS];     // xx             // 방지시설 가동중지 시점
+uint16_t TFonoff[MAX_SS];     // xx
 uint16_t TPonoff[MAX_SS];
+uint16_t TPonoffInt[MAX_SS][MAX_TRANS];
 uint8_t TEErunPrvs[MAX_SS];                     // 배출시설 이전가동상태
-uint8_t TFErunPrvs[MAX_SS];
-uint8_t TPErunPrvs[MAX_SS];
+uint8_t TEErunPrvsInt[MAX_SS][MAX_TRANS];
+uint8_t TFErunPrvs[MAX_SS];   // xx
+uint8_t TPErunPrvs[MAX_SS];   // xx
 uint8_t TEErunCurr[MAX_SS];                     // 배출시설 현재가동상태
-uint8_t TFErunCurr[MAX_SS];
-uint8_t TPErunCurr[MAX_SS];
-uint8_t TEPrunPrvs[MAX_SS];                     // 방지시설 이전가동상태
+uint8_t TEErunCurrInt[MAX_SS][MAX_TRANS];
+uint8_t TFErunCurr[MAX_SS];   // xx
+uint8_t TPErunCurr[MAX_SS];   // xx
+uint8_t TEPrunPrvs[MAX_SS];   // xx             // 방지시설 이전가동상태
 uint8_t TFPrunPrvs[MAX_SS];
 uint8_t TPPrunPrvs[MAX_SS];
-uint8_t TEPrunCurr[MAX_SS];                     // 방지시설 현재가동상태
+uint8_t TPPrunPrvsInt[MAX_SS][MAX_TRANS];
+uint8_t TEPrunCurr[MAX_SS];   // xx             // 방지시설 현재가동상태
 uint8_t TFPrunCurr[MAX_SS];
 uint8_t TPPrunCurr[MAX_SS];
+uint8_t TPPrunCurrInt[MAX_SS][MAX_TRANS];
 // ----------------------------------------------------------------
 uint8_t  GW_Type = 0x81;
 
 char     ComCode           [MAXPARSEMSG]  = { "\"1234567\"" };
-char     SmokeStack[MAX_SS][MAXPARSEMSG]  = { "\"001\"", "\"null\"", "\"null\"", "\"null\"" };
+char     SmokeStack[MAX_SS][MAXPARSEMSG];
 
-char     DataPath  [MAX_SS][10]  = { "", "/gateway1", "/gateway2", "/gateway3" };
+char     DataPath  [MAX_SS][15] = { "", "/gateway1", "/gateway2", "/gateway3" };
 
 uint8_t  UartType[10]            = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
@@ -367,8 +264,8 @@ uint8_t  LCDOnCntr        = 0;
 uint8_t  LCDType          = 0;
 uint8_t  LED_Flag         = 1;
 
-uint8_t  FirstCH[MAX_SS]  = { 0, 0, 0, 0 };
-uint8_t  LastCH [MAX_SS]  = { MAX_CH, 0, 0, 0 };
+int      FirstCH[MAX_SS]  = { 0, 0, 0, 0 };
+int      LastCH [MAX_SS]  = { MAX_CH, 0, 0, 0 };
 
 //-----------------------------------------------------------------------------------------
 
@@ -484,16 +381,28 @@ const char HeaderString[MAX_ID][MAXPARSEMSG] = {
    { "\"ss1\""       },
    { "\"ss2\""       },
    { "\"ss3\""       },
+   { "\"ss4\""       },
+   { "\"ss5\""       },
+   { "\"ss6\""       },
+   { "\"ss7\""       },
 
    { "\"ssu1\""      },
    { "\"ssu2\""      },
    { "\"ssu3\""      },
    { "\"ssu4\""      },
+   { "\"ssu5\""      },
+   { "\"ssu6\""      },
+   { "\"ssu7\""      },
+   { "\"ssu8\""      },
 
    { "\"ssc1\""      },
    { "\"ssc2\""      },
    { "\"ssc3\""      },
    { "\"ssc4\""      },
+   { "\"ssc5\""      },
+   { "\"ssc6\""      },
+   { "\"ssc7\""      },
+   { "\"ssc8\""      },
 
    { "\"gw_type\""   },
 };

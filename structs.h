@@ -34,6 +34,15 @@ typedef struct
    ITEMS    PItem[MAX_SS];
  } __attribute__ ((packed)) REPORTDATA;	// 보고자료
 
+typedef struct
+{
+	char		Process;
+	char		Datetime[11];	// YYMMDDhhmm
+	ITEMS		Item[MAX_CH];
+	ITEMS		EItem[MAX_SS][MAX_TRANS];
+   ITEMS    FItem[MAX_SS];
+   ITEMS    PItem[MAX_SS][MAX_TRANS];
+ } __attribute__ ((packed)) REPORTDATAINT;	// ???????
 
 PUBLIC REPORTDATA	data5min;      // data_process가 사용
 PUBLIC REPORTDATA	data30min;     // data_process가 사용
@@ -46,6 +55,13 @@ PUBLIC REPORTDATA	data30minS;    // tcp_server가 사용
 
 PUBLIC REPORTDATA	data5minU;     // uart1_process가 사용
 PUBLIC REPORTDATA	data30minU;    // uart1_processr가 사용
+
+PUBLIC REPORTDATAINT data5minInt;   // data_process가 사용
+PUBLIC REPORTDATAINT data30minInt;  // data_process가 사용
+
+PUBLIC REPORTDATAINT data5minIntA;  // tcp_clientA가 사용
+PUBLIC REPORTDATAINT data30minIntA; // tcp_clientA가 사용
+
 
 typedef struct
 {
@@ -175,7 +191,16 @@ typedef struct
 	TNOHS		EItem;
 } __attribute__ ((packed)) REPORTTNOH;	// 보고자료
 
+typedef struct
+{
+	char		Process;
+	char		Datetime[11];	// YYMMDDhhmm
+	TNOHS		Item[MAX_CH];
+	TNOHS		EItem[MAX_TRANS];
+} __attribute__ ((packed)) REPORTTNOHINT;	// 보고자료
+
 PUBLIC REPORTTNOH	tnoh30min;
+PUBLIC REPORTTNOHINT	tnoh30minInt;
 
 typedef struct
 {
