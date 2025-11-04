@@ -12,12 +12,9 @@
 #include	<string.h>
 #include	<errno.h>
 #include	<sys/time.h>
-#include	<sys/types.h>
 #include	<pthread.h>
 #include	<stdarg.h>
 #include	<termio.h>
-#include	<stdlib.h>
-#include	<sys/stat.h>
 #include	<sys/wait.h>
 #include	<fcntl.h>
 #include	<signal.h>
@@ -3009,7 +3006,7 @@ void *tcp_server_client(void *argument)
    }
 }
 
-static int server_fifo_wfd = NULL;
+static int server_fifo_wfd = -1;
 
 void *tcp_server(void *argument)
 {
@@ -3064,7 +3061,7 @@ void *tcp_server(void *argument)
 	   exit(1);
    }
 
-	fp = fopen("/root/reboot.txt", "rw");
+	fp = fopen("/root/reboot.txt", "r+");
 	if ( fp != NULL )
 	{
 		fscanf(fp, "%s", temp);

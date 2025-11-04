@@ -12,12 +12,9 @@
 #include	<string.h>
 #include	<errno.h>
 #include	<sys/time.h>
-#include	<sys/types.h>
 #include	<pthread.h>
 #include	<stdarg.h>
 #include	<termio.h>
-#include	<stdlib.h>
-#include	<sys/stat.h>
 #include	<sys/wait.h>
 #include	<fcntl.h>
 #include	<signal.h>

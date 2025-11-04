@@ -247,7 +247,7 @@ void *spi_process(void *argument)
 #define  SPI_FIFO     "/tmp/spi_fifo"
 
 static timer_t spi_timerID;
-static int     spi_fifo_wfd = NULL;
+static int     spi_fifo_wfd = -1;
 
 int      spi_fd;
 int      ret = 0;

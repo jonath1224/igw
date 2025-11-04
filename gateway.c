@@ -29,12 +29,9 @@
 #include	<string.h>
 #include	<errno.h>
 #include	<sys/time.h>
-#include	<sys/types.h>
 #include	<pthread.h>
 #include	<stdarg.h>
 #include	<termio.h>
-#include	<stdlib.h>
-#include	<sys/stat.h>
 #include	<sys/wait.h>
 #include	<fcntl.h>
 #include	<signal.h>
@@ -77,12 +74,12 @@
 
 //#define ChkCType6(x)    (CHInfo[x].CType != 6)
 
-static int  clienta_fifo_wfd = NULL;
-static int  clientb_fifo_wfd = NULL;
-static int  display_fifo_wfd = NULL;
-static int  main_fifo_wfd    = NULL;
-static int  rs485_fifo_wfd   = NULL;
-static int  rs485_2_fifo_wfd   = NULL;
+static int  clienta_fifo_wfd = -1;
+static int  clientb_fifo_wfd = -1;
+static int  display_fifo_wfd = -1;
+static int  main_fifo_wfd    = -1;
+static int  rs485_fifo_wfd   = -1;
+static int  rs485_2_fifo_wfd = -1;
 
 FILE     *BTNfp = NULL;
 
@@ -16329,7 +16326,7 @@ int main(int argc, char **argv)
       printf("MAIN:TDDH 없음 (파일 없음)\n");
    }
 
-   fp = fopen("/root/reboot.txt", "rw");
+   fp = fopen("/root/reboot.txt", "r+");
    if ( fp != NULL )
    {
       fscanf(fp, "%s", temp);
@@ -16359,7 +16356,7 @@ int main(int argc, char **argv)
             idx = 0;
             printf("No Network Connection\n");
 
-            fp = fopen("/root/rebootcnt.txt", "rw");
+            fp = fopen("/root/rebootcnt.txt", "r+");
             if ( fp != NULL )
             {
                memset(temp, 0, sizeof(temp));
@@ -16409,7 +16406,7 @@ int main(int argc, char **argv)
             printf("No Network Connection\n");
             printf("Please Check Network Connection with Gateway\n");
 
-            fp = fopen("/root/rebooton.txt", "rw");
+            fp = fopen("/root/rebooton.txt", "r+");
             if ( fp != NULL )
             {
                fscanf(fp, "%s", temp);
